@@ -1,0 +1,1427 @@
+import { createServerFn } from '@tanstack/react-start'
+import { env } from 'cloudflare:workers'
+import { extractText, getDocumentProxy } from 'unpdf'
+
+// ---------------------------------------------------------------------------
+// Shared Domain Interfaces
+// ---------------------------------------------------------------------------
+export interface SpecDiscrepancy {
+  field: string
+  pdf_value: string
+  rfq_value: string
+  delta: string
+}
+
+export interface ParsedDrawingResult {
+  engine: string
+  filename: string
+  pages: number
+  extracted_chars: number
+  raw_excerpt: string
+  part_number: string
+  customer: string
+  material: string
+  material_family: string
+  density_g_cm3: number
+  machinability_k: number
+  category: string
+  dimensions: string
+  mass_kg: number
+  calc_mass_kg: number
+  volume_cm3: number
+  tolerance: string
+  surface_ra: string
+  features: {
+    holes: number
+    threads: number
+    angles_miters: number
+    bends_radii: number
+    tight_tolerance: boolean
+    fine_ra: boolean
+    coating_or_heat: boolean
+    missing_sub_dwg: boolean
+  }
+  defaults: {
+    setup_min: number
+    prog_min: number
+    lathe_min: number
+    mill_min: number
+    material_pln: number
+    free_issue: boolean
+    tiers: number[]
+    steel_lead_days: number
+    coop_days: number
+  }
+  discrepancies: SpecDiscrepancy[]
+  warnings: string[]
+  vec: number[]
+  latency_ms: number
+}
+
+export interface HistoricalMatch {
+  id: string
+  part_number: string
+  customer: string
+  material: string
+  category: string
+  dimensions: string
+  mass_kg: number
+  setup_min: number
+  prog_min: number
+  lathe_min: number
+  mill_min: number
+  quoted_cnc_min: number
+  unit_price_pln: number
+  similarity_pct: number
+}
+
+export interface QuoteAnalysisResponse {
+  parsed: ParsedDrawingResult
+  matches: HistoricalMatch[]
+  catalog_count: number
+  d1_latency_ms: number
+  python_snippet: string
+}
+
+export interface MachineRow {
+  id: string
+  machine_type: 'lathe' | 'mill'
+  label: string
+  axes: string
+  online: number
+}
+
+export interface WorkOrderRow {
+  id: string
+  part_number: string
+  customer: string
+  material: string
+  machine_type: 'lathe' | 'mill'
+  machine_code: string
+  priority: number
+  qty: number
+  qty_ok: number
+  qty_nok: number
+  setup_min: number
+  cycle_min: number
+  actual_min: number
+  steel_lead_days: number
+  coop_days: number
+  steel_ordered: number
+  qc_verified: number
+  wz_issued: number
+  status: string
+  created_at: string
+}
+
+export interface GanttBlock {
+  wo_id: string
+  part_number: string
+  machine_code: string
+  machine_type: 'lathe' | 'mill'
+  start_min: number
+  end_min: number
+  duration_min: number
+  start_day: number
+  end_day: number
+  ratio_label: string
+  status: string
+}
+
+export interface ScheduledWorkOrder extends WorkOrderRow {
+  assigned_machine: string
+  rem_qty: number
+  spindle_min: number
+  effective_min: number
+  op_min: number
+  op_ratio: number
+  ratio_label: string
+  start_day: number
+  end_day: number
+  ship_day: number
+  po_deadline_day: number
+  po_urgent: boolean
+}
+
+export interface MachineScheduleSummary {
+  id: string
+  type: 'lathe' | 'mill'
+  label: string
+  online: boolean
+  booked_min: number
+  capacity_min: number
+  util_pct: number
+  blocks: GanttBlock[]
+}
+
+export interface ScheduleParams {
+  lathes: number
+  mills: number
+  shifts: number
+  shift_min: number
+  oee_pct: number
+  operators_per_shift: number
+  absent_ops: number
+  t_1to1: number
+  t_1to2: number
+  lead_buffer_days: number
+  coop_buffer_days: number
+}
+
+export interface ScheduleResult {
+  engine: string
+  eff_day_min: number
+  avail_ops: number
+  daily_op_pool_min: number
+  op_stretch: number
+  op_load_pct: number
+  horizon_days: number
+  horizon_cap_min: number
+  total_spindle_min: number
+  total_op_min: number
+  machines: MachineScheduleSummary[]
+  work_orders: ScheduledWorkOrder[]
+  gantt_blocks: GanttBlock[]
+  db_machines: MachineRow[]
+  latency_ms: number
+  python_snippet: string
+}
+
+export interface ActiveTimerRow {
+  terminal_id: string
+  wo_id: string
+  operator_code: string
+  machine_code: string
+  operation_num: number
+  activity: string
+  started_at_ms: number
+}
+
+export interface TimeEventRow {
+  id: number
+  wo_id: string
+  operator_code: string
+  machine_code: string
+  operation_num: number
+  activity: string
+  duration_min: number
+  source: string
+  created_at: string
+}
+
+// ---------------------------------------------------------------------------
+// Metallurgical Table (Shared with Edge Fallback)
+// ---------------------------------------------------------------------------
+const ALLOY_DB: Record<string, { family: string; rho: number; km: number; pln_kg: number; lead_d: number }> = {
+  '1.4571': { family: 'stainless', rho: 7.98, km: 0.52, pln_kg: 27.5, lead_d: 5 },
+  '316TI': { family: 'stainless', rho: 7.98, km: 0.52, pln_kg: 27.5, lead_d: 5 },
+  '1.4541': { family: 'stainless', rho: 7.92, km: 0.54, pln_kg: 25.0, lead_d: 5 },
+  '321': { family: 'stainless', rho: 7.92, km: 0.54, pln_kg: 25.0, lead_d: 5 },
+  '1.4404': { family: 'stainless', rho: 7.98, km: 0.55, pln_kg: 26.5, lead_d: 5 },
+  '1.4301': { family: 'stainless', rho: 7.90, km: 0.58, pln_kg: 21.5, lead_d: 4 },
+  '304': { family: 'stainless', rho: 7.90, km: 0.58, pln_kg: 21.5, lead_d: 4 },
+  '42CRMO4': { family: 'alloy_steel', rho: 7.85, km: 0.68, pln_kg: 13.8, lead_d: 6 },
+  '1.7225': { family: 'alloy_steel', rho: 7.85, km: 0.68, pln_kg: 13.8, lead_d: 6 },
+  '16MNCR5': { family: 'alloy_steel', rho: 7.85, km: 0.75, pln_kg: 12.4, lead_d: 6 },
+  '1.2379': { family: 'tool_steel', rho: 7.70, km: 0.44, pln_kg: 34.0, lead_d: 7 },
+  C45: { family: 'carbon_steel', rho: 7.85, km: 0.95, pln_kg: 8.4, lead_d: 3 },
+  S355J2: { family: 'structural', rho: 7.85, km: 1.0, pln_kg: 6.8, lead_d: 4 },
+  S355: { family: 'structural', rho: 7.85, km: 1.0, pln_kg: 6.8, lead_d: 4 },
+  S235: { family: 'structural', rho: 7.85, km: 1.08, pln_kg: 6.2, lead_d: 3 },
+  'AW-6082': { family: 'aluminum', rho: 2.7, km: 1.75, pln_kg: 26.5, lead_d: 3 },
+  '6082': { family: 'aluminum', rho: 2.7, km: 1.75, pln_kg: 26.5, lead_d: 3 },
+  '6061': { family: 'aluminum', rho: 2.7, km: 1.75, pln_kg: 26.0, lead_d: 3 },
+  '7075': { family: 'aluminum', rho: 2.81, km: 1.6, pln_kg: 38.0, lead_d: 4 },
+  CUZN39PB3: { family: 'brass', rho: 8.47, km: 2.1, pln_kg: 42.0, lead_d: 4 },
+  'POM-C': { family: 'polymer', rho: 1.41, km: 2.4, pln_kg: 32.0, lead_d: 2 },
+}
+
+const PYTHON_PARSE_SNIPPET = `# scripts/cnc_python_engine.py — Universal CAD PDF + XLSX Physics Estimator
+reader = PdfReader(io.BytesIO(pdf_bytes))
+raw_text = "\\n".join(p.extract_text() or "" for p in reader.pages)
+mat_code, meta = detect_material(raw_text)          # 25+ DIN/ISO alloy table (rho, k_m)
+# Geometric & BOM archetype extraction (tube / welded BOM / turned / prismatic)
+area_mm2 = (math.pi / 4.0) * (od**2 - id_mm**2)     # or hollow section sum(L_i * n_i)
+calc_mass_kg = round((vol_cm3 * meta["rho"]) / 1000.0, 3)
+vec = [v0, v1, v2, v3, norm_cross, norm_log_len, round(0.70/km, 3), feat_comp]
+# Cloudflare D1 8D Cosine Similarity
+score = dot(vec, row_vec) / (norm(vec) * norm(row_vec))`
+
+const PYTHON_SOLVE_SNIPPET = `# scripts/cnc_python_engine.py — Finite Capacity & Multitasking Discrete Solver
+eff_day_min = shifts * shift_min * (oee_pct / 100.0)
+daily_op_pool_min = max(1, operators_per_shift - absent_ops) * shifts * shift_min
+for wo in sorted(work_orders, key=lambda w: (w["status"] != "running", w["priority"])):
+    op_ratio = 1.0 if wo["cycle_min"] <= t_1to1 else (0.5 if wo["cycle_min"] < t_1to2 else 0.33)
+    best_m = min(online_pool[wo["machine_type"]], key=lambda m: m["cursor_min"])
+    start_min, end_min = best_m["cursor_min"], best_m["cursor_min"] + spindle_min * stretch
+    best_m["cursor_min"] = end_min`
+
+// ---------------------------------------------------------------------------
+// Self-Healing D1 Schema & Seed Helper
+// ---------------------------------------------------------------------------
+async function ensureDbReady(db: D1Database) {
+  await db.batch([
+    db.prepare(`CREATE TABLE IF NOT EXISTS historical_parts (
+      id TEXT PRIMARY KEY, part_number TEXT NOT NULL, customer TEXT NOT NULL, material TEXT NOT NULL,
+      category TEXT NOT NULL, dimensions TEXT NOT NULL, mass_kg REAL NOT NULL DEFAULT 0.5,
+      setup_min REAL NOT NULL, prog_min REAL NOT NULL, lathe_min REAL NOT NULL, mill_min REAL NOT NULL,
+      quoted_cnc_min REAL, unit_price_pln REAL NOT NULL, vec_json TEXT NOT NULL
+    )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS machines (
+      id TEXT PRIMARY KEY, machine_type TEXT NOT NULL, label TEXT NOT NULL, axes TEXT NOT NULL, online INTEGER NOT NULL DEFAULT 1
+    )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS work_orders (
+      id TEXT PRIMARY KEY, part_number TEXT NOT NULL, customer TEXT NOT NULL, material TEXT NOT NULL,
+      machine_type TEXT NOT NULL, machine_code TEXT NOT NULL, priority INTEGER NOT NULL DEFAULT 50,
+      qty INTEGER NOT NULL, qty_ok INTEGER NOT NULL DEFAULT 0, qty_nok INTEGER NOT NULL DEFAULT 0,
+      setup_min REAL NOT NULL, cycle_min REAL NOT NULL, actual_min REAL NOT NULL DEFAULT 0,
+      steel_lead_days INTEGER NOT NULL DEFAULT 5, coop_days INTEGER NOT NULL DEFAULT 0,
+      steel_ordered INTEGER NOT NULL DEFAULT 0, qc_verified INTEGER NOT NULL DEFAULT 0,
+      wz_issued INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'queued', created_at TEXT NOT NULL
+    )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS active_timers (
+      terminal_id TEXT PRIMARY KEY, wo_id TEXT NOT NULL, operator_code TEXT NOT NULL,
+      machine_code TEXT NOT NULL, operation_num INTEGER NOT NULL, activity TEXT NOT NULL, started_at_ms INTEGER NOT NULL
+    )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS time_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, wo_id TEXT NOT NULL, operator_code TEXT NOT NULL,
+      machine_code TEXT NOT NULL, operation_num INTEGER NOT NULL, activity TEXT NOT NULL,
+      duration_min REAL NOT NULL, source TEXT NOT NULL DEFAULT 'online', created_at TEXT NOT NULL
+    )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS pipeline_runs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, stream_topic TEXT NOT NULL, ref_code TEXT NOT NULL,
+      payload_summary TEXT NOT NULL, latency_ms INTEGER NOT NULL, created_at TEXT NOT NULL
+    )`),
+  ])
+
+  const countRow = await db.prepare('SELECT COUNT(*) AS cnt FROM historical_parts').first<{ cnt: number }>()
+  if (!countRow || Number(countRow.cnt) === 0) {
+    await db.batch([
+      db.prepare(`INSERT OR IGNORE INTO historical_parts VALUES
+        ('CAT-4102', 'TUBE-12x1.5-980', 'ACCT-104', '1.4571', 'tube_cnc', 'Ro 12x1.5 L=980mm', 0.391, 45, 55, 2.8, 3.6, 6.8, 56.20, '[1.0, 0.0, 0.15, 0.2, 0.12, 0.748, 1.346, 0.63]'),
+        ('CAT-4188', 'TUBE-16x2.0-620', 'ACCT-104', '1.4541', 'tube_cnc', 'Ro 16x2.0 L=620mm', 0.435, 40, 60, 2.6, 3.4, 6.2, 48.90, '[1.0, 0.0, 0.15, 0.2, 0.16, 0.698, 1.346, 0.55]'),
+        ('CAT-7510', 'FRAME-S355-18M', 'ACCT-208', 'S355', 'welded_frame', '50x50x3 L=18400mm + RAL', 81.400, 90, 120, 0.0, 82.0, 80.0, 1285.00, '[0.0, 1.0, 0.25, 0.0, 1.40, 1.066, 0.700, 1.18]'),
+        ('CAT-3014', 'MANIFOLD-6082-60', 'ACCT-312', '6082', 'milled_block', '60x50x45mm 5-Axis', 0.335, 50, 75, 0.0, 11.4, 12.0, 74.50, '[0.0, 0.0, 1.0, 0.0, 0.60, 0.444, 0.400, 1.24]'),
+        ('CAT-9022', 'SPINDLE-42CR-40', 'ACCT-419', '42CrMo4', 'turned_shaft', 'Ø40x240mm 54HRC', 2.120, 45, 50, 9.2, 3.5, 13.0, 96.40, '[0.0, 0.0, 0.15, 1.0, 0.40, 0.595, 1.029, 1.10]'),
+        ('CAT-2205', 'BUSH-304-24x18', 'ACCT-312', '1.4301', 'turned_bush', 'Ø24x18mm H7', 0.052, 25, 35, 3.8, 0.0, 3.5, 18.40, '[0.0, 0.0, 0.0, 1.0, 0.24, 0.314, 1.207, 0.48]'),
+        ('CAT-5510', 'PIN-C45-10x32', 'ACCT-502', 'C45', 'turned_pin', 'Ø10x32mm h8', 0.019, 20, 25, 0.8, 0.0, 1.0, 4.90, '[0.0, 0.0, 0.0, 1.0, 0.10, 0.376, 0.700, 0.32]'),
+        ('CAT-6140', 'PLATE-S355-180', 'ACCT-208', 'S355', 'milled_block', '180x140x12mm M10', 2.210, 35, 40, 0.0, 6.8, 7.0, 38.60, '[0.0, 0.0, 1.0, 0.0, 1.50, 0.564, 0.700, 0.63]')`),
+      db.prepare(`INSERT OR IGNORE INTO machines VALUES
+        ('L1', 'lathe', 'CNC Turn-Mill L1', 'C/Y Ø320', 1),
+        ('L2', 'lathe', 'CNC Lathe L2', '2-Ax Ø250', 1),
+        ('M1', 'mill', 'VMC Mill M1', '3-Ax 1600x700', 1),
+        ('M2', 'mill', '5-Axis Center M2', '5-Ax Ø650', 1),
+        ('M3', 'mill', 'VMC Mill M3', '4-Ax 1000x550', 1),
+        ('M4', 'mill', 'VMC Mill M4', '3-Ax 1000x550', 1),
+        ('M5', 'mill', 'High-Speed Mill M5', '3-Ax 800x500', 1),
+        ('M6', 'mill', 'Horizontal Mill M6', '4-Ax Pallet', 1),
+        ('M7', 'mill', 'VMC Mill M7', '3-Ax 1200x600', 0)`),
+      db.prepare(`INSERT OR IGNORE INTO work_orders VALUES
+        ('WO-4410', 'DWG-4410-TUBE', 'ACCT-104', '1.4571', 'mill', 'M2', 10, 40, 19, 1, 45, 7.2, 91.0, 5, 0, 0, 0, 0, 'running', '2026-11-25T07:15:00Z'),
+        ('WO-7820', 'DWG-7820-FRAME', 'ACCT-208', 'S355', 'mill', 'M1', 20, 6, 0, 0, 95, 86.0, 0.0, 8, 5, 0, 0, 0, 'queued', '2026-11-25T08:40:00Z'),
+        ('WO-9150', 'DWG-9150-SHAFT', 'ACCT-419', '42CrMo4', 'lathe', 'L1', 30, 35, 0, 0, 45, 12.4, 0.0, 6, 4, 1, 0, 0, 'queued', '2026-11-25T09:10:00Z'),
+        ('WO-3090', 'DWG-3090-BLOCK', 'ACCT-312', '6082', 'mill', 'M2', 40, 50, 0, 0, 55, 11.8, 0.0, 3, 3, 1, 0, 0, 'queued', '2026-11-25T10:05:00Z'),
+        ('WO-6140', 'PLATE-S355-180', 'ACCT-208', 'S355', 'mill', 'M3', 50, 80, 0, 0, 35, 6.8, 0.0, 4, 0, 1, 0, 0, 'queued', '2026-11-25T11:20:00Z'),
+        ('WO-2205', 'BUSH-304-24x18', 'ACCT-312', '1.4301', 'lathe', 'L2', 60, 120, 120, 0, 25, 3.8, 476.0, 4, 0, 1, 1, 1, 'completed', '2026-11-24T14:20:00Z'),
+        ('WO-5510', 'PIN-C45-10x32', 'ACCT-502', 'C45', 'lathe', 'L2', 70, 250, 0, 0, 20, 1.1, 0.0, 2, 0, 1, 0, 0, 'queued', '2026-11-25T12:00:00Z'),
+        ('WO-4188', 'TUBE-16x2.0-620', 'ACCT-104', '1.4541', 'mill', 'M4', 80, 65, 0, 0, 40, 6.2, 0.0, 5, 0, 0, 0, 0, 'queued', '2026-11-25T13:15:00Z')`),
+      db.prepare(`INSERT OR IGNORE INTO active_timers VALUES ('TERM-01', 'WO-4410', 'OP-01', 'M2', 1, 'Produkcja', 0)`),
+      db.prepare(`INSERT OR IGNORE INTO time_events (wo_id, operator_code, machine_code, operation_num, activity, duration_min, source, created_at) VALUES
+        ('WO-4410', 'OP-01', 'M2', 1, 'Uzbrojenie', 35.0, 'online', '07:05'),
+        ('WO-4410', 'OP-01', 'M2', 1, 'Programowanie', 20.0, 'online', '07:40'),
+        ('WO-4410', 'OP-01', 'M2', 1, 'Produkcja', 36.0, 'online', '08:16')`),
+    ])
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Pure Web-Streams XLSX/CSV Reader & Edge Physics Fallback (for *.workers.dev)
+// ---------------------------------------------------------------------------
+function base64ToUint8(b64: string): Uint8Array {
+  const bin = atob(b64)
+  const out = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
+  return out
+}
+
+async function extractXlsxOrCsvText(bytes: Uint8Array, name: string): Promise<string> {
+  if (!name.toLowerCase().endsWith('.xlsx')) {
+    return new TextDecoder().decode(bytes)
+  }
+  // Minimal ZIP local-file-header reader for xl/sharedStrings.xml & xl/worksheets/sheet1.xml
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const chunks: string[] = []
+  let offset = 0
+  while (offset + 30 < bytes.length) {
+    const sig = view.getUint32(offset, true)
+    if (sig !== 0x04034b50) break
+    const method = view.getUint16(offset + 8, true)
+    const compSize = view.getUint32(offset + 18, true)
+    const nameLen = view.getUint16(offset + 26, true)
+    const extraLen = view.getUint16(offset + 28, true)
+    const entryName = new TextDecoder().decode(bytes.subarray(offset + 30, offset + 30 + nameLen))
+    const dataStart = offset + 30 + nameLen + extraLen
+    const compSlice = bytes.subarray(dataStart, dataStart + compSize)
+    if (entryName.includes('sharedStrings.xml') || entryName.includes('sheet1.xml')) {
+      if (method === 0) {
+        chunks.push(new TextDecoder().decode(compSlice))
+      } else if (method === 8 && typeof DecompressionStream !== 'undefined') {
+        try {
+          const ds = new DecompressionStream('deflate-raw')
+          const writer = ds.writable.getWriter()
+          await writer.write(new Uint8Array(compSlice))
+          await writer.close()
+          const buf = await new Response(ds.readable).arrayBuffer()
+          chunks.push(new TextDecoder().decode(buf))
+        } catch {
+          // ignore malformed entry
+        }
+      }
+    }
+    offset = dataStart + compSize
+  }
+  const rawXml = chunks.join(' ')
+  return rawXml.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+}
+
+function detectMaterialEdge(text: string) {
+  const upper = text.toUpperCase()
+  const expMatches = [...upper.matchAll(/(?:MATERIAL|MAT\.?|MATERIAŁ)\s*[:=]\s*([A-Z0-9.-]+)/g)]
+  for (const m of expMatches) {
+    for (const [k, meta] of Object.entries(ALLOY_DB)) {
+      if (m[1].includes(k)) return { code: k, meta }
+    }
+  }
+  for (const [k, meta] of Object.entries(ALLOY_DB)) {
+    const re = new RegExp(`(?<![A-Z0-9])${k.replace('.', '\\.')}(?![A-Z0-9])`)
+    if (re.test(upper)) return { code: k, meta }
+  }
+  return { code: 'S355', meta: ALLOY_DB.S355 }
+}
+
+async function edgeParsePdfAndRfq(
+  pdfBase64: string,
+  fileName: string,
+  sheetBase64?: string,
+  sheetName?: string,
+): Promise<ParsedDrawingResult> {
+  const t0 = Date.now()
+  const pdfBytes = base64ToUint8(pdfBase64)
+  const pdf = await getDocumentProxy(pdfBytes)
+  const { totalPages, text } = await extractText(pdf, { mergePages: true })
+  const rawText = (typeof text === 'string' ? text : (text as string[]).join('\n')).trim()
+  const charCount = rawText.length
+
+  const mPart = rawText.match(/(?:DWG\s*NO|PART\s*NO|NR\s*RYS\.?|RYSUNEK)\s*[:=]\s*([A-Z0-9\-_/]+)/i)
+  const partNumber = mPart ? mPart[1].trim() : fileName.replace(/\.pdf$/i, '')
+
+  const mAcct = rawText.match(/(?:ACCOUNT|CLIENT|KLIENT|BUYER)\s*[:=]\s*([A-Z0-9\-_]+)/i)
+  let customer = mAcct ? mAcct[1].trim() : 'ACCT-GEN'
+
+  const { code: matCode, meta: matMeta } = detectMaterialEdge(rawText)
+  const { rho, km } = matMeta
+
+  const mMass = rawText.match(/(?:Mass|Masa|Weight)\s*[:=]?\s*(\d+(?:[.,]\d+)?)\s*kg/i)
+  const statedMass = mMass ? parseFloat(mMass[1].replace(',', '.')) : null
+
+  const mTol = rawText.match(/(ISO\s*2768\s*-\s*[A-Za-z]+|±\s*0\.\d+\s*mm)/i)
+  const tolerance = mTol ? mTol[1] : 'ISO 2768-m'
+  const tightTol = /±\s*0\.0[1-5]|ISO\s*2768\s*-\s*f|[Hhkjs][67]\b/.test(rawText)
+
+  const mRa = rawText.match(/Ra\s*(\d+(?:[.,]\d+)?)/i)
+  const raVal = mRa ? parseFloat(mRa[1].replace(',', '.')) : 6.3
+  const surfaceRa = `Ra ${raVal}`
+  const fineRa = raVal <= 1.6
+
+  const threadCount = [...rawText.matchAll(/(?:(\d+)\s*[x×]\s*)?M(\d+(?:\.\d+)?)/g)].reduce(
+    (acc, m) => acc + (m[1] ? parseInt(m[1], 10) : 1),
+    0,
+  )
+  const holeCount = [...rawText.matchAll(/(?:(\d+)\s*[x×]\s*)?[Ø⌀](\d+(?:\.\d+)?)/g)].reduce(
+    (acc, m) => acc + (m[1] ? parseInt(m[1], 10) : 1),
+    0,
+  )
+  const angleCount = [...rawText.matchAll(/(?:(\d+)\s*[x×]\s*)?(\d+)\s*°/g)].reduce((acc, m) => {
+    const deg = parseInt(m[2], 10)
+    if (deg === 90 || deg === 180) return acc
+    return acc + (m[1] ? parseInt(m[1], 10) : 1)
+  }, 0)
+  const bendCount = [...rawText.matchAll(/(?:(\d+)\s*[x×]\s*)?R(\d+(?:\.\d+)?)/g)].reduce(
+    (acc, m) => acc + (m[1] ? parseInt(m[1], 10) : 1),
+    0,
+  )
+
+  const hasCoating = /RAL\s*\d{4}|anodiz|oxyda|cynk|powder\s*coat|malowan/i.test(rawText)
+  const hasHardening = /\d{2}\s*HRC|hartowan|grind|szlif/i.test(rawText)
+  const hasKeyway = /DIN\s*6885|keyway|rowek\s*wpust/i.test(rawText)
+  const missingSubDwg = /SUB-DWG\s*REQUIRED|missing\s*drawing|brak\s*rysunku/i.test(rawText)
+
+  const bomProfiles = [
+    ...rawText.matchAll(
+      /(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?).*?(?:Qty|szt\.?|pcs)\s*[:=]?\s*(\d+)/gi,
+    ),
+  ]
+  const bomPlates = [
+    ...rawText.matchAll(
+      /Plate\s*(\d+(?:\.\d+)?)\s*mm.*?(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?).*?(?:Qty|szt\.?|pcs)\s*[:=]?\s*(\d+)/gi,
+    ),
+  ]
+  const tubeMatch = rawText.match(/(?:Ro|Rura|Tube|PIPE)\s*(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)/i)
+  const turnedMatch = rawText.match(/(?:Turned\s*envelope\s*[:=]?\s*)?[Ø⌀]\s*(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)\s*mm/i)
+  const blockMatch = rawText.match(/(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)\s*mm/i)
+
+  const warnings: string[] = []
+  if (charCount < 25) warnings.push('Low vector text density (<25 chars) — verify raster/OCR dimensions.')
+  if (missingSubDwg) warnings.push('BOM references child item marked [SUB-DWG REQUIRED] — verify sub-component geometry.')
+
+  let category = 'milled_general'
+  let totalLenMm = 120
+  let maxCross = 45
+  let volCm3 = 85
+  let dimensions = 'Custom CAD Geometry'
+  let setupMin = 40
+  let progMin = 50
+  let latheMin = Number((1.5 / km).toFixed(1))
+  let millMin = Number(((4.5 + 0.8 * (holeCount + threadCount)) / km).toFixed(1))
+  let vType = [0, 0, 0.8, 0.3]
+
+  if (bomProfiles.length >= 2) {
+    category = 'welded_frame'
+    totalLenMm = 0
+    volCm3 = 0
+    maxCross = 50
+    for (const m of bomProfiles) {
+      const b = parseFloat(m[1])
+      const h = parseFloat(m[2])
+      const t = parseFloat(m[3])
+      const l = parseFloat(m[4])
+      const q = parseInt(m[5], 10)
+      maxCross = Math.max(maxCross, b, h)
+      const area = b * h - Math.max(0, b - 2 * t) * Math.max(0, h - 2 * t)
+      totalLenMm += l * q
+      volCm3 += (area * l * q) / 1000
+    }
+    for (const p of bomPlates) {
+      volCm3 += (parseFloat(p[1]) * parseFloat(p[2]) * parseFloat(p[3]) * parseInt(p[4], 10)) / 1000
+    }
+    dimensions = `BOM ${bomProfiles.length} profiles (${(totalLenMm / 1000).toFixed(2)} m) + ${bomPlates.length} plates`
+    setupMin = Number((65 + 4 * bomProfiles.length + (hasCoating ? 10 : 0)).toFixed(1))
+    progMin = Number((75 + 5 * (bomProfiles.length + bomPlates.length)).toFixed(1))
+    latheMin = 0
+    millMin = Number(((totalLenMm / 320 + 1.8 * threadCount + 0.9 * holeCount + 2.5 * angleCount) / km).toFixed(1))
+    vType = [0, 1, 0.25, 0]
+  } else if (tubeMatch) {
+    category = 'tube_cnc'
+    const od = parseFloat(tubeMatch[1])
+    const wall = parseFloat(tubeMatch[2])
+    const mLen = rawText.match(/L\s*=\s*(\d+(?:\.\d+)?)/i)
+    totalLenMm = mLen ? parseFloat(mLen[1]) : 1000
+    maxCross = od
+    const idMm = Math.max(0, od - 2 * wall)
+    const area = (Math.PI / 4) * (od * od - idMm * idMm)
+    volCm3 = (area * totalLenMm) / 1000
+    dimensions = `Ro ${od}x${wall} L=${totalLenMm} mm`
+    setupMin = Number((35 + 2.5 * Math.min(6, bendCount)).toFixed(1))
+    progMin = Number((45 + 3 * Math.min(6, bendCount + angleCount)).toFixed(1))
+    latheMin = Number(((1.2 + 0.35 * Math.max(1, threadCount)) / km).toFixed(1))
+    millMin = Number(((1.4 + 0.35 * bendCount + 0.25 * angleCount + totalLenMm / 1800) / km).toFixed(1))
+    vType = [1, 0, 0.15, 0.2]
+  } else if (turnedMatch) {
+    category = 'turned_shaft'
+    const dia = parseFloat(turnedMatch[1])
+    totalLenMm = parseFloat(turnedMatch[2])
+    maxCross = dia
+    const barCm3 = ((Math.PI / 4) * dia * dia * totalLenMm) / 1000
+    volCm3 = barCm3 * 0.68
+    dimensions = `Ø${dia}x${totalLenMm} mm`
+    setupMin = Number((30 + (tightTol ? 10 : 0) + (hasKeyway ? 5 : 0)).toFixed(1))
+    progMin = Number((35 + (hasKeyway ? 12 : 0) + (hasHardening ? 8 : 0)).toFixed(1))
+    const remCm3 = barCm3 * 0.32
+    latheMin = Number(((1.5 + remCm3 / 18 + 0.8 * threadCount + (tightTol ? 2.2 : 0) + (hasHardening ? 2.5 : 0)) / km).toFixed(1))
+    millMin = Number((((hasKeyway ? 2.4 : 0) + 0.4 * angleCount) / km).toFixed(1))
+    vType = [0, 0, millMin > 0 ? 0.15 : 0, 1]
+  } else if (blockMatch) {
+    category = 'milled_block'
+    const ax = parseFloat(blockMatch[1])
+    const bx = parseFloat(blockMatch[2])
+    const cx = parseFloat(blockMatch[3])
+    const sorted = [ax, bx, cx].sort((a, b) => b - a)
+    totalLenMm = sorted[0]
+    maxCross = sorted[1]
+    const billetCm3 = (ax * bx * cx) / 1000
+    volCm3 = billetCm3 * 0.78
+    dimensions = `${ax}x${bx}x${cx} mm`
+    setupMin = Number((35 + (angleCount > 0 ? 15 : 0) + (tightTol ? 5 : 0)).toFixed(1))
+    progMin = Number((40 + 6 * angleCount + 3 * threadCount + (tightTol ? 10 : 0)).toFixed(1))
+    latheMin = 0
+    millMin = Number(
+      ((2.5 + (billetCm3 * 0.35) / 14 + 1.4 * holeCount + 1.1 * threadCount + 2.2 * angleCount + (tightTol ? 2 : 0)) / km).toFixed(1),
+    )
+    vType = [0, 0, 1, 0]
+  }
+
+  const calcMassKg = Number(((volCm3 * rho) / 1000).toFixed(3))
+  const massKg = statedMass ?? calcMassKg
+  const materialPln = Number(Math.max(1.5, massKg * 1.18 * matMeta.pln_kg).toFixed(2))
+  const coopDays = hasCoating || hasHardening ? 5 : 0
+  const steelLeadDays = matMeta.lead_d + (category === 'welded_frame' ? 3 : 0)
+
+  const discrepancies: SpecDiscrepancy[] = []
+  let tiers = [1, 5, 10, 25, 50, 100]
+  let freeIssue = false
+
+  if (sheetBase64 && sheetName) {
+    const flatSheet = await extractXlsxOrCsvText(base64ToUint8(sheetBase64), sheetName)
+    if (/free[\s-]?issue|powierzony|customer[\s-]?supplied/i.test(flatSheet)) freeIssue = true
+    const acctM = flatSheet.toUpperCase().match(/(ACCT-\d{3,5})/)
+    if (acctM && customer === 'ACCT-GEN') customer = acctM[1]
+
+    const hasSheetMat = Object.keys(ALLOY_DB).some((k) => flatSheet.toUpperCase().includes(k))
+    if (hasSheetMat) {
+      const { code: rfqMat } = detectMaterialEdge(flatSheet)
+      if (rfqMat !== matCode) {
+        discrepancies.push({
+          field: 'Material Grade',
+          pdf_value: matCode,
+          rfq_value: rfqMat,
+          delta: `PDF specifies ${matCode} vs RFQ ${rfqMat}`,
+        })
+      }
+    }
+    const mTubeL = flatSheet.match(/(?:RO|RURA|TUBE)\s*\d+(?:\.\d+)?\s*[x×]\s*\d+(?:\.\d+)?\s*[x×]\s*(\d+(?:\.\d+)?)/i)
+    const mGenL = flatSheet.match(/L\s*=\s*(\d+(?:\.\d+)?)/i)
+    const rfqLen = mTubeL ? parseFloat(mTubeL[1]) : mGenL ? parseFloat(mGenL[1]) : null
+    if (rfqLen !== null && Math.abs(rfqLen - totalLenMm) >= 0.5) {
+      const diff = rfqLen - totalLenMm
+      discrepancies.push({
+        field: 'Cut Length (mm)',
+        pdf_value: `${totalLenMm} mm`,
+        rfq_value: `${rfqLen} mm`,
+        delta: `${diff >= 0 ? '+' : ''}${diff.toFixed(1)} mm (${diff >= 0 ? '+' : ''}${((diff / Math.max(1, totalLenMm)) * 100).toFixed(2)}%)`,
+      })
+    }
+    const standaloneNums = [...flatSheet.matchAll(/(?<![.\d-])(\d{1,4})(?![.\d-])/g)]
+      .map((m) => parseInt(m[1], 10))
+      .filter((n) => [1, 2, 5, 10, 15, 20, 25, 30, 50, 100, 200, 250, 500, 1000].includes(n))
+    const uniq = Array.from(new Set(standaloneNums)).sort((a, b) => a - b)
+    if (uniq.length >= 4) tiers = uniq
+  }
+
+  for (const d of discrepancies) {
+    warnings.push(`Spec conflict [${d.field}]: PDF=${d.pdf_value} vs XLSX=${d.rfq_value} (${d.delta})`)
+  }
+
+  const normCross = Number(Math.min(1.5, maxCross / 100).toFixed(3))
+  const normLen = Number(Math.min(1.5, Math.log10(Math.max(10, totalLenMm)) / 4).toFixed(3))
+  const machDiff = Number(Math.min(1.5, 0.7 / km).toFixed(3))
+  const featComp = Number(
+    Math.min(
+      1.5,
+      0.15 +
+        0.06 * Math.min(10, holeCount + threadCount) +
+        0.1 * Math.min(6, angleCount + bendCount) +
+        (tightTol ? 0.25 : 0) +
+        (fineRa ? 0.2 : 0) +
+        (hasCoating || hasHardening ? 0.25 : 0),
+    ).toFixed(3),
+  )
+
+  return {
+    engine: 'cloudflare-edge-unpdf-physics',
+    filename: fileName,
+    pages: totalPages,
+    extracted_chars: charCount,
+    raw_excerpt: rawText.slice(0, 650),
+    part_number: partNumber,
+    customer,
+    material: matCode,
+    material_family: matMeta.family,
+    density_g_cm3: rho,
+    machinability_k: km,
+    category,
+    dimensions,
+    mass_kg: massKg,
+    calc_mass_kg: calcMassKg,
+    volume_cm3: Number(volCm3.toFixed(2)),
+    tolerance,
+    surface_ra: surfaceRa,
+    features: {
+      holes: holeCount,
+      threads: threadCount,
+      angles_miters: angleCount,
+      bends_radii: bendCount,
+      tight_tolerance: tightTol,
+      fine_ra: fineRa,
+      coating_or_heat: hasCoating || hasHardening,
+      missing_sub_dwg: missingSubDwg,
+    },
+    defaults: {
+      setup_min: setupMin,
+      prog_min: progMin,
+      lathe_min: latheMin,
+      mill_min: millMin,
+      material_pln: materialPln,
+      free_issue: freeIssue,
+      tiers,
+      steel_lead_days: steelLeadDays,
+      coop_days: coopDays,
+    },
+    discrepancies,
+    warnings,
+    vec: [vType[0], vType[1], vType[2], vType[3], normCross, normLen, machDiff, featComp],
+    latency_ms: Math.max(1, Date.now() - t0),
+  }
+}
+
+function edgeSolveSchedule(
+  params: ScheduleParams,
+  dbMachines: MachineRow[],
+  orders: WorkOrderRow[],
+): Omit<ScheduleResult, 'db_machines' | 'python_snippet'> {
+  const t0 = Date.now()
+  const effDayMin = Number((params.shifts * params.shift_min * (params.oee_pct / 100)).toFixed(1))
+  const availOps = Math.max(1, params.operators_per_shift - params.absent_ops)
+  const dailyOpPoolMin = Number((availOps * params.shifts * params.shift_min).toFixed(1))
+
+  const lathePool: { id: string; type: 'lathe' | 'mill'; label: string; online: boolean; cursor_min: number }[] = []
+  const dbLathes = dbMachines.filter((m) => m.machine_type === 'lathe').slice(0, params.lathes)
+  for (const m of dbLathes) {
+    lathePool.push({ id: m.id, type: 'lathe', label: m.label, online: Boolean(m.online), cursor_min: 0 })
+  }
+  for (let i = dbLathes.length + 1; i <= params.lathes; i++) {
+    lathePool.push({ id: `L${i}`, type: 'lathe', label: `CNC Lathe L${i}`, online: true, cursor_min: 0 })
+  }
+
+  const millPool: { id: string; type: 'lathe' | 'mill'; label: string; online: boolean; cursor_min: number }[] = []
+  const dbMills = dbMachines.filter((m) => m.machine_type === 'mill').slice(0, params.mills)
+  for (const m of dbMills) {
+    millPool.push({ id: m.id, type: 'mill', label: m.label, online: Boolean(m.online), cursor_min: 0 })
+  }
+  for (let i = dbMills.length + 1; i <= params.mills; i++) {
+    millPool.push({ id: `M${i}`, type: 'mill', label: `VMC Mill M${i}`, online: true, cursor_min: 0 })
+  }
+
+  const allMachines = [...lathePool, ...millPool]
+  const sortedOrders = [...orders].sort((a, b) => {
+    const ra = a.status === 'running' ? 0 : 1
+    const rb = b.status === 'running' ? 0 : 1
+    if (ra !== rb) return ra - rb
+    return a.priority - b.priority
+  })
+
+  let rawOpMin = 0
+  let rawSpindleMin = 0
+  for (const wo of sortedOrders) {
+    if (wo.status === 'completed') continue
+    const remQty = Math.max(0, wo.qty - wo.qty_ok)
+    const setupRem = wo.qty_ok > 0 ? 0 : wo.setup_min
+    const runM = setupRem + remQty * wo.cycle_min
+    const ratio = wo.cycle_min <= params.t_1to1 ? 1.0 : wo.cycle_min < params.t_1to2 ? 0.5 : 0.33
+    rawSpindleMin += runM
+    rawOpMin += runM * ratio
+  }
+
+  const onlineCount = Math.max(1, allMachines.filter((m) => m.online).length)
+  const minSpindleDays = Math.max(1, rawSpindleMin / Math.max(1, onlineCount * effDayMin))
+  const minOpDays = rawOpMin / Math.max(1, dailyOpPoolMin)
+  const opStretch = Number(Math.max(1, minOpDays / minSpindleDays).toFixed(3))
+
+  const ganttBlocks: GanttBlock[] = []
+  const scheduledOrders: ScheduledWorkOrder[] = []
+
+  for (const wo of sortedOrders) {
+    const basePool = wo.machine_type === 'lathe' ? lathePool : millPool
+    const onlinePool = basePool.filter((m) => m.online)
+    const pool = onlinePool.length > 0 ? onlinePool : basePool
+
+    const opRatio = wo.cycle_min <= params.t_1to1 ? 1.0 : wo.cycle_min < params.t_1to2 ? 0.5 : 0.33
+    const ratioLabel = wo.cycle_min <= params.t_1to1 ? '1:1' : wo.cycle_min < params.t_1to2 ? '1:2' : '1:3'
+
+    if (wo.status === 'completed') {
+      scheduledOrders.push({
+        ...wo,
+        assigned_machine: wo.machine_code,
+        rem_qty: 0,
+        spindle_min: 0,
+        effective_min: 0,
+        op_min: 0,
+        op_ratio: opRatio,
+        ratio_label: ratioLabel,
+        start_day: 0,
+        end_day: 0,
+        ship_day: 0,
+        po_deadline_day: 0,
+        po_urgent: false,
+      })
+      continue
+    }
+
+    const remQty = Math.max(0, wo.qty - wo.qty_ok)
+    const setupRem = wo.qty_ok > 0 ? 0 : wo.setup_min
+    const spindleMin = Number((setupRem + remQty * wo.cycle_min).toFixed(1))
+    const effectiveMin = Number((spindleMin * (1 + (opStretch - 1) * opRatio)).toFixed(1))
+    const opMin = Number((spindleMin * opRatio).toFixed(1))
+
+    const sortedPool = [...pool].sort((a, b) => {
+      if (a.cursor_min !== b.cursor_min) return a.cursor_min - b.cursor_min
+      const pa = a.id === wo.machine_code ? 0 : 1
+      const pb = b.id === wo.machine_code ? 0 : 1
+      return pa - pb
+    })
+    const bestM = sortedPool[0]
+    const startMin = Number(bestM.cursor_min.toFixed(1))
+    const endMin = Number((startMin + effectiveMin).toFixed(1))
+    bestM.cursor_min = endMin
+
+    const startDay = Number((startMin / effDayMin).toFixed(2))
+    const endDay = Number((endMin / effDayMin).toFixed(2))
+    const coopTotal = wo.coop_days > 0 ? wo.coop_days + params.coop_buffer_days : 0
+    const shipDay = Math.max(1, Math.ceil(endDay) + coopTotal)
+    const poDeadlineDay = Math.floor(startDay) - (wo.steel_lead_days + params.lead_buffer_days)
+    const poUrgent = !wo.steel_ordered && poDeadlineDay <= 1
+
+    ganttBlocks.push({
+      wo_id: wo.id,
+      part_number: wo.part_number,
+      machine_code: bestM.id,
+      machine_type: wo.machine_type,
+      start_min: startMin,
+      end_min: endMin,
+      duration_min: effectiveMin,
+      start_day: startDay,
+      end_day: endDay,
+      ratio_label: ratioLabel,
+      status: wo.status,
+    })
+
+    scheduledOrders.push({
+      ...wo,
+      assigned_machine: bestM.id,
+      rem_qty: remQty,
+      spindle_min: spindleMin,
+      effective_min: effectiveMin,
+      op_min: opMin,
+      op_ratio: opRatio,
+      ratio_label: ratioLabel,
+      start_day: startDay,
+      end_day: endDay,
+      ship_day: shipDay,
+      po_deadline_day: poDeadlineDay,
+      po_urgent: poUrgent,
+    })
+  }
+
+  const maxCursorMin = Math.max(...allMachines.map((m) => m.cursor_min), effDayMin)
+  const horizonDays = Math.max(1, Math.ceil(maxCursorMin / effDayMin))
+  const horizonCapMin = Number((horizonDays * effDayMin).toFixed(1))
+
+  const machines: MachineScheduleSummary[] = allMachines.map((m) => {
+    const utilPct = m.online && horizonCapMin > 0 ? Number(((m.cursor_min / horizonCapMin) * 100).toFixed(1)) : 0
+    return {
+      id: m.id,
+      type: m.type,
+      label: m.label,
+      online: m.online,
+      booked_min: Number(m.cursor_min.toFixed(1)),
+      capacity_min: m.online ? horizonCapMin : 0,
+      util_pct: Math.min(100, utilPct),
+      blocks: ganttBlocks.filter((b) => b.machine_code === m.id),
+    }
+  })
+
+  const opLoadPct = Number(((rawOpMin / Math.max(1, horizonDays * dailyOpPoolMin)) * 100).toFixed(1))
+
+  return {
+    engine: 'cloudflare-edge-discrete-solver',
+    eff_day_min: effDayMin,
+    avail_ops: availOps,
+    daily_op_pool_min: dailyOpPoolMin,
+    op_stretch: opStretch,
+    op_load_pct: opLoadPct,
+    horizon_days: horizonDays,
+    horizon_cap_min: horizonCapMin,
+    total_spindle_min: Number(rawSpindleMin.toFixed(1)),
+    total_op_min: Number(rawOpMin.toFixed(1)),
+    machines,
+    work_orders: scheduledOrders,
+    gantt_blocks: ganttBlocks,
+    latency_ms: Math.max(1, Date.now() - t0),
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Cosine Similarity Helper against D1 historical_parts
+// ---------------------------------------------------------------------------
+function cosineSimilarity(a: number[], b: number[]): number {
+  const len = Math.min(a.length, b.length)
+  let dot = 0
+  let na = 0
+  let nb = 0
+  for (let i = 0; i < len; i++) {
+    dot += a[i] * b[i]
+    na += a[i] * a[i]
+    nb += b[i] * b[i]
+  }
+  if (na === 0 || nb === 0) return 0
+  return dot / (Math.sqrt(na) * Math.sqrt(nb))
+}
+
+async function queryD1SimilarParts(db: D1Database, vec: number[]) {
+  const t0 = Date.now()
+  const { results } = await db
+    .prepare(
+      'SELECT id, part_number, customer, material, category, dimensions, mass_kg, setup_min, prog_min, lathe_min, mill_min, quoted_cnc_min, unit_price_pln, vec_json FROM historical_parts',
+    )
+    .all<{
+      id: string
+      part_number: string
+      customer: string
+      material: string
+      category: string
+      dimensions: string
+      mass_kg: number
+      setup_min: number
+      prog_min: number
+      lathe_min: number
+      mill_min: number
+      quoted_cnc_min: number
+      unit_price_pln: number
+      vec_json: string
+    }>()
+
+  const scored: HistoricalMatch[] = (results || []).map((row) => {
+    let rowVec: number[] = []
+    try {
+      rowVec = JSON.parse(row.vec_json)
+    } catch {
+      rowVec = [0, 0, 1, 0, 0.5, 0.5, 0.7, 0.5]
+    }
+    const sim = cosineSimilarity(vec, rowVec)
+    return {
+      id: row.id,
+      part_number: row.part_number,
+      customer: row.customer,
+      material: row.material,
+      category: row.category,
+      dimensions: row.dimensions,
+      mass_kg: row.mass_kg,
+      setup_min: row.setup_min,
+      prog_min: row.prog_min,
+      lathe_min: row.lathe_min,
+      mill_min: row.mill_min,
+      quoted_cnc_min: row.quoted_cnc_min ?? Number((row.lathe_min + row.mill_min).toFixed(1)),
+      unit_price_pln: row.unit_price_pln,
+      similarity_pct: Number((Math.max(0, Math.min(1, sim)) * 100).toFixed(1)),
+    }
+  })
+
+  scored.sort((a, b) => b.similarity_pct - a.similarity_pct)
+  return {
+    matches: scored.slice(0, 5),
+    catalog_count: scored.length,
+    d1_latency_ms: Math.max(1, Date.now() - t0),
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Server Functions — Page 1: Quote Engine
+// ---------------------------------------------------------------------------
+export const analyzeIntakeFiles = createServerFn({ method: 'POST' })
+  .validator(
+    (input: { fileName: string; pdfBase64: string; sheetName?: string; sheetBase64?: string }) => input,
+  )
+  .handler(async ({ data }): Promise<QuoteAnalysisResponse> => {
+    const db = env.DB
+    await ensureDbReady(db)
+
+    let parsed: ParsedDrawingResult | null = null
+    try {
+      const resp = await fetch('http://127.0.0.1:8799/parse', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+        signal: AbortSignal.timeout(3500),
+      })
+      if (resp.ok) {
+        parsed = (await resp.json()) as ParsedDrawingResult
+      }
+    } catch {
+      // Fallback to native Cloudflare Edge unpdf + Web-Streams XLSX parser
+    }
+
+    if (!parsed) {
+      parsed = await edgeParsePdfAndRfq(data.pdfBase64, data.fileName, data.sheetBase64, data.sheetName)
+    }
+
+    const { matches, catalog_count, d1_latency_ms } = await queryD1SimilarParts(db, parsed.vec)
+
+    await db
+      .prepare(
+        'INSERT INTO pipeline_runs (stream_topic, ref_code, payload_summary, latency_ms, created_at) VALUES (?, ?, ?, ?, ?)',
+      )
+      .bind(
+        'quote.pdf.parse',
+        parsed.part_number,
+        `${parsed.engine} | ${parsed.material} | ${parsed.dimensions} | top=${matches[0]?.similarity_pct ?? 0}%`,
+        parsed.latency_ms + d1_latency_ms,
+        new Date().toISOString(),
+      )
+      .run()
+
+    return {
+      parsed,
+      matches,
+      catalog_count,
+      d1_latency_ms,
+      python_snippet: PYTHON_PARSE_SNIPPET,
+    }
+  })
+
+export const savePartToCatalog = createServerFn({ method: 'POST' })
+  .validator(
+    (input: {
+      partNumber: string
+      customer: string
+      material: string
+      category: string
+      dimensions: string
+      massKg: number
+      setupMin: number
+      progMin: number
+      latheMin: number
+      millMin: number
+      unitPricePln: number
+      vec: number[]
+    }) => input,
+  )
+  .handler(async ({ data }) => {
+    const db = env.DB
+    await ensureDbReady(db)
+
+    const cleanId = `CAT-${data.partNumber.replace(/[^A-Z0-9]/gi, '').slice(-6).toUpperCase() || Math.floor(1000 + Math.random() * 9000)}`
+    await db
+      .prepare(
+        `INSERT OR REPLACE INTO historical_parts
+        (id, part_number, customer, material, category, dimensions, mass_kg, setup_min, prog_min, lathe_min, mill_min, quoted_cnc_min, unit_price_pln, vec_json)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(
+        cleanId,
+        data.partNumber,
+        data.customer,
+        data.material,
+        data.category,
+        data.dimensions,
+        data.massKg,
+        data.setupMin,
+        data.progMin,
+        data.latheMin,
+        data.millMin,
+        Number((data.latheMin + data.millMin).toFixed(1)),
+        Number(data.unitPricePln.toFixed(2)),
+        JSON.stringify(data.vec),
+      )
+      .run()
+
+    const { matches, catalog_count, d1_latency_ms } = await queryD1SimilarParts(db, data.vec)
+    return { ok: true, id: cleanId, matches, catalog_count, d1_latency_ms }
+  })
+
+export const pushQuoteToProduction = createServerFn({ method: 'POST' })
+  .validator(
+    (input: {
+      partNumber: string
+      customer: string
+      material: string
+      machineType: 'lathe' | 'mill'
+      qty: number
+      setupMin: number
+      cycleMin: number
+      steelLeadDays: number
+      coopDays: number
+    }) => input,
+  )
+  .handler(async ({ data }) => {
+    const db = env.DB
+    await ensureDbReady(db)
+
+    const maxPrioRow = await db.prepare('SELECT COALESCE(MAX(priority), 0) AS mp FROM work_orders').first<{ mp: number }>()
+    const nextPriority = Number(maxPrioRow?.mp ?? 80) + 10
+    const woId = `WO-${Math.floor(1000 + Math.random() * 9000)}`
+    const machineCode = data.machineType === 'lathe' ? 'L1' : 'M2'
+
+    await db
+      .prepare(
+        `INSERT INTO work_orders
+        (id, part_number, customer, material, machine_type, machine_code, priority, qty, qty_ok, qty_nok, setup_min, cycle_min, actual_min, steel_lead_days, coop_days, steel_ordered, qc_verified, wz_issued, status, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, 0, ?, ?, 0, 0, 0, 'queued', ?)`,
+      )
+      .bind(
+        woId,
+        data.partNumber,
+        data.customer,
+        data.material,
+        data.machineType,
+        machineCode,
+        nextPriority,
+        Math.max(1, Math.round(data.qty)),
+        Number(data.setupMin.toFixed(1)),
+        Number(Math.max(0.2, data.cycleMin).toFixed(1)),
+        data.steelLeadDays,
+        data.coopDays,
+        new Date().toISOString(),
+      )
+      .run()
+
+    return { ok: true, woId }
+  })
+
+// ---------------------------------------------------------------------------
+// Server Functions — Page 2: Production & Finite Capacity Solver
+// ---------------------------------------------------------------------------
+export const runProductionSchedule = createServerFn({ method: 'POST' })
+  .validator((input: ScheduleParams) => input)
+  .handler(async ({ data: params }): Promise<ScheduleResult> => {
+    const db = env.DB
+    await ensureDbReady(db)
+
+    const [machRes, woRes] = await Promise.all([
+      db.prepare('SELECT id, machine_type, label, axes, online FROM machines ORDER BY id ASC').all<MachineRow>(),
+      db.prepare('SELECT * FROM work_orders ORDER BY priority ASC, created_at ASC').all<WorkOrderRow>(),
+    ])
+
+    const dbMachines = machRes.results || []
+    const workOrders = woRes.results || []
+
+    let solved: Omit<ScheduleResult, 'db_machines' | 'python_snippet'> | null = null
+    try {
+      const resp = await fetch('http://127.0.0.1:8799/schedule', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ params, machines: dbMachines, work_orders: workOrders }),
+        signal: AbortSignal.timeout(3000),
+      })
+      if (resp.ok) {
+        solved = (await resp.json()) as Omit<ScheduleResult, 'db_machines' | 'python_snippet'>
+      }
+    } catch {
+      // Fallback to identical edge discrete solver
+    }
+
+    if (!solved) {
+      solved = edgeSolveSchedule(params, dbMachines, workOrders)
+    }
+
+    return {
+      ...solved,
+      db_machines: dbMachines,
+      python_snippet: PYTHON_SOLVE_SNIPPET,
+    }
+  })
+
+export const mutateWorkOrder = createServerFn({ method: 'POST' })
+  .validator(
+    (
+      input:
+        | {
+            action: 'create'
+            partNumber: string
+            customer: string
+            material: string
+            machineType: 'lathe' | 'mill'
+            qty: number
+            setupMin: number
+            cycleMin: number
+            steelLeadDays: number
+            coopDays: number
+          }
+        | {
+            action: 'update'
+            woId: string
+            qty: number
+            cycleMin: number
+            setupMin?: number
+          }
+        | { action: 'toggle_po'; woId: string }
+        | { action: 'reorder'; woId: string; direction: 'up' | 'down' }
+        | { action: 'delete'; woId: string },
+    ) => input,
+  )
+  .handler(async ({ data }) => {
+    const db = env.DB
+    await ensureDbReady(db)
+
+    if (data.action === 'create') {
+      const maxP = await db.prepare('SELECT COALESCE(MAX(priority), 0) AS mp FROM work_orders').first<{ mp: number }>()
+      const woId = `WO-${Math.floor(1000 + Math.random() * 9000)}`
+      await db
+        .prepare(
+          `INSERT INTO work_orders
+          (id, part_number, customer, material, machine_type, machine_code, priority, qty, qty_ok, qty_nok, setup_min, cycle_min, actual_min, steel_lead_days, coop_days, steel_ordered, qc_verified, wz_issued, status, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, 0, ?, ?, 0, 0, 0, 'queued', ?)`,
+        )
+        .bind(
+          woId,
+          data.partNumber.trim() || 'DWG-CUSTOM',
+          data.customer.trim() || 'ACCT-104',
+          data.material.trim() || 'S355',
+          data.machineType,
+          data.machineType === 'lathe' ? 'L1' : 'M1',
+          Number(maxP?.mp ?? 80) + 10,
+          Math.max(1, Math.round(data.qty)),
+          Math.max(5, Number(data.setupMin)),
+          Math.max(0.2, Number(data.cycleMin)),
+          Math.max(1, Math.round(data.steelLeadDays)),
+          Math.max(0, Math.round(data.coopDays)),
+          new Date().toISOString(),
+        )
+        .run()
+      return { ok: true, woId }
+    }
+
+    if (data.action === 'update') {
+      await db
+        .prepare('UPDATE work_orders SET qty = ?, cycle_min = ?, setup_min = COALESCE(?, setup_min) WHERE id = ?')
+        .bind(Math.max(1, Math.round(data.qty)), Math.max(0.2, Number(data.cycleMin)), data.setupMin ?? null, data.woId)
+        .run()
+      return { ok: true }
+    }
+
+    if (data.action === 'toggle_po') {
+      await db
+        .prepare('UPDATE work_orders SET steel_ordered = CASE WHEN steel_ordered = 1 THEN 0 ELSE 1 END WHERE id = ?')
+        .bind(data.woId)
+        .run()
+      return { ok: true }
+    }
+
+    if (data.action === 'reorder') {
+      const { results } = await db
+        .prepare('SELECT id, priority FROM work_orders ORDER BY priority ASC, created_at ASC')
+        .all<{ id: string; priority: number }>()
+      const list = results || []
+      const idx = list.findIndex((r) => r.id === data.woId)
+      const swapIdx = data.direction === 'up' ? idx - 1 : idx + 1
+      if (idx >= 0 && swapIdx >= 0 && swapIdx < list.length) {
+        const tmp = list[idx]
+        list[idx] = list[swapIdx]
+        list[swapIdx] = tmp
+        await db.batch(
+          list.map((item, i) => db.prepare('UPDATE work_orders SET priority = ? WHERE id = ?').bind((i + 1) * 10, item.id)),
+        )
+      }
+      return { ok: true }
+    }
+
+    if (data.action === 'delete') {
+      await db.prepare('DELETE FROM work_orders WHERE id = ?').bind(data.woId).run()
+      return { ok: true }
+    }
+
+    return { ok: true }
+  })
+
+export const toggleMachineStatus = createServerFn({ method: 'POST' })
+  .validator((input: { machineId: string }) => input)
+  .handler(async ({ data }) => {
+    const db = env.DB
+    await ensureDbReady(db)
+    await db
+      .prepare('UPDATE machines SET online = CASE WHEN online = 1 THEN 0 ELSE 1 END WHERE id = ?')
+      .bind(data.machineId)
+      .run()
+    return { ok: true }
+  })
+
+// ---------------------------------------------------------------------------
+// Server Functions — Page 3: Dedicated Mobile Shop-Floor Terminal
+// ---------------------------------------------------------------------------
+async function readMobileSnapshot(db: D1Database) {
+  await ensureDbReady(db)
+  let timer = await db
+    .prepare('SELECT * FROM active_timers WHERE terminal_id = ?')
+    .bind('TERM-01')
+    .first<ActiveTimerRow>()
+
+  const nowMs = Date.now()
+  if (!timer || timer.started_at_ms <= 0 || nowMs - timer.started_at_ms > 12 * 3600 * 1000) {
+    const initialStart = nowMs - 14 * 60 * 1000 - 22 * 1000
+    await db
+      .prepare(
+        `INSERT OR REPLACE INTO active_timers (terminal_id, wo_id, operator_code, machine_code, operation_num, activity, started_at_ms)
+         VALUES ('TERM-01', 'WO-4410', 'OP-01', 'M2', 1, 'Produkcja', ?)`,
+      )
+      .bind(initialStart)
+      .run()
+    timer = {
+      terminal_id: 'TERM-01',
+      wo_id: 'WO-4410',
+      operator_code: 'OP-01',
+      machine_code: 'M2',
+      operation_num: 1,
+      activity: 'Produkcja',
+      started_at_ms: initialStart,
+    }
+  }
+
+  const [woRes, evRes, machRes] = await Promise.all([
+    db.prepare('SELECT * FROM work_orders ORDER BY priority ASC, created_at ASC').all<WorkOrderRow>(),
+    db.prepare('SELECT * FROM time_events ORDER BY id DESC LIMIT 25').all<TimeEventRow>(),
+    db.prepare('SELECT id, machine_type, label, axes, online FROM machines ORDER BY id ASC').all<MachineRow>(),
+  ])
+
+  return {
+    server_now_ms: nowMs,
+    active_timer: timer,
+    work_orders: woRes.results || [],
+    time_events: evRes.results || [],
+    machines: machRes.results || [],
+  }
+}
+
+export const getMobileState = createServerFn({ method: 'GET' }).handler(async () => {
+  return readMobileSnapshot(env.DB)
+})
+
+export const switchMobileTimer = createServerFn({ method: 'POST' })
+  .validator(
+    (input: {
+      woId: string
+      operatorCode: string
+      machineCode: string
+      operationNum: number
+      activity: string
+    }) => input,
+  )
+  .handler(async ({ data }) => {
+    const db = env.DB
+    await ensureDbReady(db)
+    const nowMs = Date.now()
+
+    const prev = await db
+      .prepare('SELECT * FROM active_timers WHERE terminal_id = ?')
+      .bind('TERM-01')
+      .first<ActiveTimerRow>()
+
+    if (prev && prev.started_at_ms > 0) {
+      const durMin = Number(Math.max(0.2, (nowMs - prev.started_at_ms) / 60000).toFixed(2))
+      const hhmm = new Date(nowMs).toTimeString().slice(0, 5)
+      await db.batch([
+        db
+          .prepare(
+            'INSERT INTO time_events (wo_id, operator_code, machine_code, operation_num, activity, duration_min, source, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          )
+          .bind(prev.wo_id, prev.operator_code, prev.machine_code, prev.operation_num, prev.activity, durMin, 'online', hhmm),
+        db.prepare('UPDATE work_orders SET actual_min = ROUND(actual_min + ?, 2) WHERE id = ?').bind(durMin, prev.wo_id),
+      ])
+    }
+
+    await db.batch([
+      db
+        .prepare(
+          `INSERT OR REPLACE INTO active_timers (terminal_id, wo_id, operator_code, machine_code, operation_num, activity, started_at_ms)
+           VALUES ('TERM-01', ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(data.woId, data.operatorCode, data.machineCode, data.operationNum, data.activity, nowMs),
+      db
+        .prepare("UPDATE work_orders SET status = CASE WHEN status = 'completed' THEN 'completed' ELSE 'running' END WHERE id = ?")
+        .bind(data.woId),
+    ])
+
+    return readMobileSnapshot(db)
+  })
+
+export const flushOfflineEvents = createServerFn({ method: 'POST' })
+  .validator(
+    (input: {
+      events: {
+        woId: string
+        operatorCode: string
+        machineCode: string
+        operationNum: number
+        activity: string
+        durationMin: number
+        createdAt: string
+      }[]
+      latestTimer?: {
+        woId: string
+        operatorCode: string
+        machineCode: string
+        operationNum: number
+        activity: string
+        startedAtMs: number
+      }
+    }) => input,
+  )
+  .handler(async ({ data }) => {
+    const db = env.DB
+    await ensureDbReady(db)
+
+    const stmts: D1PreparedStatement[] = []
+    for (const ev of data.events) {
+      const dur = Number(Math.max(0.1, ev.durationMin).toFixed(2))
+      stmts.push(
+        db
+          .prepare(
+            'INSERT INTO time_events (wo_id, operator_code, machine_code, operation_num, activity, duration_min, source, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          )
+          .bind(ev.woId, ev.operatorCode, ev.machineCode, ev.operationNum, ev.activity, dur, 'offline-sync', ev.createdAt),
+      )
+      stmts.push(db.prepare('UPDATE work_orders SET actual_min = ROUND(actual_min + ?, 2) WHERE id = ?').bind(dur, ev.woId))
+    }
+
+    if (data.latestTimer) {
+      const lt = data.latestTimer
+      stmts.push(
+        db
+          .prepare(
+            `INSERT OR REPLACE INTO active_timers (terminal_id, wo_id, operator_code, machine_code, operation_num, activity, started_at_ms)
+             VALUES ('TERM-01', ?, ?, ?, ?, ?, ?)`,
+          )
+          .bind(lt.woId, lt.operatorCode, lt.machineCode, lt.operationNum, lt.activity, lt.startedAtMs),
+      )
+    }
+
+    if (stmts.length > 0) {
+      await db.batch(stmts)
+    }
+
+    return readMobileSnapshot(db)
+  })
+
+export const submitMobileQc = createServerFn({ method: 'POST' })
+  .validator((input: { woId: string; qtyOk: number; qtyNok: number; operatorCode: string }) => input)
+  .handler(async ({ data }) => {
+    const db = env.DB
+    await ensureDbReady(db)
+    const nowMs = Date.now()
+    const hhmm = new Date(nowMs).toTimeString().slice(0, 5)
+
+    const prev = await db
+      .prepare('SELECT * FROM active_timers WHERE terminal_id = ?')
+      .bind('TERM-01')
+      .first<ActiveTimerRow>()
+
+    if (prev && prev.wo_id === data.woId && prev.started_at_ms > 0) {
+      const durMin = Number(Math.max(0.2, (nowMs - prev.started_at_ms) / 60000).toFixed(2))
+      await db.batch([
+        db
+          .prepare(
+            'INSERT INTO time_events (wo_id, operator_code, machine_code, operation_num, activity, duration_min, source, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          )
+          .bind(prev.wo_id, data.operatorCode, prev.machine_code, prev.operation_num, 'Kontrola jakości + WZ', durMin, 'online', hhmm),
+        db.prepare('UPDATE work_orders SET actual_min = ROUND(actual_min + ?, 2) WHERE id = ?').bind(durMin, data.woId),
+      ])
+    }
+
+    await db
+      .prepare(
+        "UPDATE work_orders SET qty_ok = ?, qty_nok = ?, qc_verified = 1, wz_issued = 1, status = 'completed' WHERE id = ?",
+      )
+      .bind(Math.max(0, Math.round(data.qtyOk)), Math.max(0, Math.round(data.qtyNok)), data.woId)
+      .run()
+
+    const wzNumber = `WZ/2026/${data.woId.replace('WO-', '')}`
+    const snapshot = await readMobileSnapshot(db)
+    return { ...snapshot, wz_number: wzNumber }
+  })
