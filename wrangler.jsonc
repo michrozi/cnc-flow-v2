@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "cnc-flow-v2",
+  "name": "cnc-flow",
   "compatibility_date": "2025-09-02",
   "compatibility_flags": [
     "nodejs_compat"
