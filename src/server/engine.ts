@@ -58,6 +58,17 @@ export interface ParsedDrawingResult {
   latency_ms: number
 }
 
+export interface IntakeDocumentSummary {
+  id: string
+  label: string
+  pdf_name: string
+  sheet_name: string | null
+  pdf_view_url: string
+  is_sample: number
+  parsed: ParsedDrawingResult
+  created_at: string
+}
+
 export interface HistoricalMatch {
   id: string
   part_number: string
@@ -75,12 +86,24 @@ export interface HistoricalMatch {
   similarity_pct: number
 }
 
-export interface QuoteAnalysisResponse {
-  parsed: ParsedDrawingResult
+export interface ShopRatesConfig {
+  setupRate: number
+  camRate: number
+  latheRate: number
+  millRate: number
+  fxRate: number
+  vatPct: number
+  scrapPct: number
+  marginPct: number
+  crmWebhookUrl: string
+}
+
+export interface QuoteWorkspaceResponse {
+  documents: IntakeDocumentSummary[]
+  activeDoc: IntakeDocumentSummary | null
   matches: HistoricalMatch[]
   catalog_count: number
-  d1_latency_ms: number
-  python_snippet: string
+  shopConfig: ShopRatesConfig
 }
 
 export interface MachineRow {
@@ -184,7 +207,6 @@ export interface ScheduleResult {
   gantt_blocks: GanttBlock[]
   db_machines: MachineRow[]
   latency_ms: number
-  python_snippet: string
 }
 
 export interface ActiveTimerRow {
@@ -210,7 +232,7 @@ export interface TimeEventRow {
 }
 
 // ---------------------------------------------------------------------------
-// Metallurgical Table (Shared with Edge Fallback)
+// Metallurgical Table
 // ---------------------------------------------------------------------------
 const ALLOY_DB: Record<string, { family: string; rho: number; km: number; pln_kg: number; lead_d: number }> = {
   '1.4571': { family: 'stainless', rho: 7.98, km: 0.52, pln_kg: 27.5, lead_d: 5 },
@@ -236,31 +258,271 @@ const ALLOY_DB: Record<string, { family: string; rho: number; km: number; pln_kg
   'POM-C': { family: 'polymer', rho: 1.41, km: 2.4, pln_kg: 32.0, lead_d: 2 },
 }
 
-const PYTHON_PARSE_SNIPPET = `# scripts/cnc_python_engine.py — Universal CAD PDF + XLSX Physics Estimator
-reader = PdfReader(io.BytesIO(pdf_bytes))
-raw_text = "\\n".join(p.extract_text() or "" for p in reader.pages)
-mat_code, meta = detect_material(raw_text)          # 25+ DIN/ISO alloy table (rho, k_m)
-# Geometric & BOM archetype extraction (tube / welded BOM / turned / prismatic)
-area_mm2 = (math.pi / 4.0) * (od**2 - id_mm**2)     # or hollow section sum(L_i * n_i)
-calc_mass_kg = round((vol_cm3 * meta["rho"]) / 1000.0, 3)
-vec = [v0, v1, v2, v3, norm_cross, norm_log_len, round(0.70/km, 3), feat_comp]
-# Cloudflare D1 8D Cosine Similarity
-score = dot(vec, row_vec) / (norm(vec) * norm(row_vec))`
+const DEFAULT_SHOP_CONFIG: ShopRatesConfig = {
+  setupRate: 170,
+  camRate: 190,
+  latheRate: 195,
+  millRate: 235,
+  fxRate: 4.32,
+  vatPct: 23,
+  scrapPct: 3,
+  marginPct: 28,
+  crmWebhookUrl: '',
+}
 
-const PYTHON_SOLVE_SNIPPET = `# scripts/cnc_python_engine.py — Finite Capacity & Multitasking Discrete Solver
-eff_day_min = shifts * shift_min * (oee_pct / 100.0)
-daily_op_pool_min = max(1, operators_per_shift - absent_ops) * shifts * shift_min
-for wo in sorted(work_orders, key=lambda w: (w["status"] != "running", w["priority"])):
-    op_ratio = 1.0 if wo["cycle_min"] <= t_1to1 else (0.5 if wo["cycle_min"] < t_1to2 else 0.33)
-    best_m = min(online_pool[wo["machine_type"]], key=lambda m: m["cursor_min"])
-    start_min, end_min = best_m["cursor_min"], best_m["cursor_min"] + spindle_min * stretch
-    best_m["cursor_min"] = end_min`
+const INITIAL_SAMPLE_DOCS: {
+  id: string
+  label: string
+  pdf_name: string
+  sheet_name: string | null
+  static_url: string
+  parsed: ParsedDrawingResult
+}[] = [
+  {
+    id: 'SMP-4410',
+    label: '4410-TUBE + XLSX',
+    pdf_name: 'DWG-4410-TUBE.pdf',
+    sheet_name: 'RFQ-4410-SPEC.xlsx',
+    static_url: '/samples/DWG-4410-TUBE.pdf',
+    parsed: {
+      engine: 'cnc-physics-parser',
+      filename: 'DWG-4410-TUBE.pdf',
+      pages: 1,
+      extracted_chars: 403,
+      raw_excerpt: 'DWG NO: DWG-4410-TUBE | Ro 12x1.5 | 1.4571 | L=1059.4 mm',
+      part_number: 'DWG-4410-TUBE',
+      customer: 'ACCT-104',
+      material: '1.4571',
+      material_family: 'stainless',
+      density_g_cm3: 7.98,
+      machinability_k: 0.52,
+      category: 'tube_cnc',
+      dimensions: 'Ro 12x1.5 L=1059.4 mm',
+      mass_kg: 0.423,
+      calc_mass_kg: 0.418,
+      volume_cm3: 52.42,
+      tolerance: 'ISO 2768-mk',
+      surface_ra: 'Ra 12.5',
+      features: {
+        holes: 0,
+        threads: 2,
+        angles_miters: 1,
+        bends_radii: 4,
+        tight_tolerance: false,
+        fine_ra: false,
+        coating_or_heat: false,
+        missing_sub_dwg: false,
+      },
+      defaults: {
+        setup_min: 45,
+        prog_min: 60,
+        lathe_min: 3.7,
+        mill_min: 7.0,
+        material_pln: 13.73,
+        free_issue: true,
+        tiers: [1, 5, 10, 15, 20, 50, 100],
+        steel_lead_days: 5,
+        coop_days: 0,
+      },
+      discrepancies: [
+        {
+          field: 'Material Grade',
+          pdf_value: '1.4571',
+          rfq_value: '1.4541',
+          delta: 'PDF specifies 1.4571 vs RFQ 1.4541',
+        },
+        {
+          field: 'Cut Length (mm)',
+          pdf_value: '1059.4 mm',
+          rfq_value: '1070.5 mm',
+          delta: '+11.1 mm (+1.05%)',
+        },
+      ],
+      warnings: [],
+      vec: [1.0, 0.0, 0.15, 0.2, 0.12, 0.756, 1.346, 0.77],
+      latency_ms: 14,
+    },
+  },
+  {
+    id: 'SMP-7820',
+    label: '7820-FRAME',
+    pdf_name: 'DWG-7820-FRAME.pdf',
+    sheet_name: null,
+    static_url: '/samples/DWG-7820-FRAME.pdf',
+    parsed: {
+      engine: 'cnc-physics-parser',
+      filename: 'DWG-7820-FRAME.pdf',
+      pages: 1,
+      extracted_chars: 660,
+      raw_excerpt: 'DWG NO: DWG-7820-FRAME | S355 | 87.3 kg | RAL 5018',
+      part_number: 'DWG-7820-FRAME',
+      customer: 'ACCT-208',
+      material: 'S355',
+      material_family: 'structural',
+      density_g_cm3: 7.85,
+      machinability_k: 1.0,
+      category: 'welded_frame',
+      dimensions: 'BOM 8 profiles (21.75 m) + 1 plates',
+      mass_kg: 87.3,
+      calc_mass_kg: 119.1,
+      volume_cm3: 15176.3,
+      tolerance: 'ISO 2768-m',
+      surface_ra: 'Ra 6.3',
+      features: {
+        holes: 8,
+        threads: 4,
+        angles_miters: 2,
+        bends_radii: 0,
+        tight_tolerance: false,
+        fine_ra: false,
+        coating_or_heat: true,
+        missing_sub_dwg: true,
+      },
+      defaults: {
+        setup_min: 107,
+        prog_min: 120,
+        lathe_min: 0,
+        mill_min: 87.4,
+        material_pln: 700.5,
+        free_issue: false,
+        tiers: [1, 5, 10, 25, 50, 100],
+        steel_lead_days: 7,
+        coop_days: 5,
+      },
+      discrepancies: [],
+      warnings: ['BOM references child item marked [SUB-DWG REQUIRED] — verify sub-component geometry.'],
+      vec: [0.0, 1.0, 0.25, 0.0, 1.5, 1.084, 0.7, 1.2],
+      latency_ms: 15,
+    },
+  },
+  {
+    id: 'SMP-3090',
+    label: '3090-BLOCK',
+    pdf_name: 'DWG-3090-BLOCK.pdf',
+    sheet_name: null,
+    static_url: '/samples/DWG-3090-BLOCK.pdf',
+    parsed: {
+      engine: 'cnc-physics-parser',
+      filename: 'DWG-3090-BLOCK.pdf',
+      pages: 1,
+      extracted_chars: 400,
+      raw_excerpt: 'DWG NO: DWG-3090-BLOCK | AW-6082-T6 | 50x50x44 mm | H7',
+      part_number: 'DWG-3090-BLOCK',
+      customer: 'ACCT-312',
+      material: '6082',
+      material_family: 'aluminum',
+      density_g_cm3: 2.7,
+      machinability_k: 1.75,
+      category: 'milled_block',
+      dimensions: '50x50x44 mm',
+      mass_kg: 0.295,
+      calc_mass_kg: 0.232,
+      volume_cm3: 85.8,
+      tolerance: 'ISO 2768-f',
+      surface_ra: 'Ra 1.6',
+      features: {
+        holes: 2,
+        threads: 4,
+        angles_miters: 2,
+        bends_radii: 6,
+        tight_tolerance: true,
+        fine_ra: true,
+        coating_or_heat: true,
+        missing_sub_dwg: false,
+      },
+      defaults: {
+        setup_min: 55,
+        prog_min: 74,
+        lathe_min: 0,
+        mill_min: 10.8,
+        material_pln: 9.22,
+        free_issue: false,
+        tiers: [1, 5, 10, 25, 50, 100],
+        steel_lead_days: 3,
+        coop_days: 5,
+      },
+      discrepancies: [],
+      warnings: [],
+      vec: [0.0, 0.0, 1.0, 0.0, 0.5, 0.425, 0.4, 1.5],
+      latency_ms: 12,
+    },
+  },
+  {
+    id: 'SMP-9150',
+    label: '9150-SHAFT',
+    pdf_name: 'DWG-9150-SHAFT.pdf',
+    sheet_name: null,
+    static_url: '/samples/DWG-9150-SHAFT.pdf',
+    parsed: {
+      engine: 'cnc-physics-parser',
+      filename: 'DWG-9150-SHAFT.pdf',
+      pages: 1,
+      extracted_chars: 381,
+      raw_excerpt: 'DWG NO: DWG-9150-SHAFT | 42CrMo4 | Ø38x265 mm | 54 HRC',
+      part_number: 'DWG-9150-SHAFT',
+      customer: 'ACCT-419',
+      material: '42CRMO4',
+      material_family: 'alloy_steel',
+      density_g_cm3: 7.85,
+      machinability_k: 0.68,
+      category: 'turned_shaft',
+      dimensions: 'Ø38x265 mm',
+      mass_kg: 1.84,
+      calc_mass_kg: 1.604,
+      volume_cm3: 204.37,
+      tolerance: 'ISO 2768-f',
+      surface_ra: 'Ra 0.8',
+      features: {
+        holes: 3,
+        threads: 1,
+        angles_miters: 5,
+        bends_radii: 0,
+        tight_tolerance: true,
+        fine_ra: true,
+        coating_or_heat: true,
+        missing_sub_dwg: false,
+      },
+      defaults: {
+        setup_min: 45,
+        prog_min: 55,
+        lathe_min: 18.2,
+        mill_min: 6.5,
+        material_pln: 29.96,
+        free_issue: false,
+        tiers: [1, 5, 10, 25, 50, 100],
+        steel_lead_days: 6,
+        coop_days: 5,
+      },
+      discrepancies: [],
+      warnings: [],
+      vec: [0.0, 0.0, 0.15, 1.0, 0.38, 0.606, 1.029, 1.5],
+      latency_ms: 11,
+    },
+  },
+]
 
 // ---------------------------------------------------------------------------
-// Self-Healing D1 Schema & Seed Helper
+// D1 Schema & One-Time Seed Helper (Never Re-Seeds Deleted Items!)
 // ---------------------------------------------------------------------------
-async function ensureDbReady(db: D1Database) {
+export async function ensureDbReady(db: D1Database, forceReseed = false) {
   await db.batch([
+    db.prepare(`CREATE TABLE IF NOT EXISTS system_meta (key TEXT PRIMARY KEY, val TEXT NOT NULL)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS intake_documents (
+      id TEXT PRIMARY KEY,
+      label TEXT NOT NULL,
+      pdf_name TEXT NOT NULL,
+      sheet_name TEXT,
+      static_url TEXT,
+      is_sample INTEGER NOT NULL DEFAULT 0,
+      parsed_json TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS intake_pdf_chunks (
+      doc_id TEXT NOT NULL,
+      chunk_idx INTEGER NOT NULL,
+      b64_data TEXT NOT NULL,
+      PRIMARY KEY (doc_id, chunk_idx)
+    )`),
     db.prepare(`CREATE TABLE IF NOT EXISTS historical_parts (
       id TEXT PRIMARY KEY, part_number TEXT NOT NULL, customer TEXT NOT NULL, material TEXT NOT NULL,
       category TEXT NOT NULL, dimensions TEXT NOT NULL, mass_kg REAL NOT NULL DEFAULT 0.5,
@@ -294,51 +556,149 @@ async function ensureDbReady(db: D1Database) {
     )`),
   ])
 
-  const countRow = await db.prepare('SELECT COUNT(*) AS cnt FROM historical_parts').first<{ cnt: number }>()
-  if (!countRow || Number(countRow.cnt) === 0) {
-    await db.batch([
-      db.prepare(`INSERT OR IGNORE INTO historical_parts VALUES
-        ('CAT-4102', 'TUBE-12x1.5-980', 'ACCT-104', '1.4571', 'tube_cnc', 'Ro 12x1.5 L=980mm', 0.391, 45, 55, 2.8, 3.6, 6.8, 56.20, '[1.0, 0.0, 0.15, 0.2, 0.12, 0.748, 1.346, 0.63]'),
-        ('CAT-4188', 'TUBE-16x2.0-620', 'ACCT-104', '1.4541', 'tube_cnc', 'Ro 16x2.0 L=620mm', 0.435, 40, 60, 2.6, 3.4, 6.2, 48.90, '[1.0, 0.0, 0.15, 0.2, 0.16, 0.698, 1.346, 0.55]'),
-        ('CAT-7510', 'FRAME-S355-18M', 'ACCT-208', 'S355', 'welded_frame', '50x50x3 L=18400mm + RAL', 81.400, 90, 120, 0.0, 82.0, 80.0, 1285.00, '[0.0, 1.0, 0.25, 0.0, 1.40, 1.066, 0.700, 1.18]'),
-        ('CAT-3014', 'MANIFOLD-6082-60', 'ACCT-312', '6082', 'milled_block', '60x50x45mm 5-Axis', 0.335, 50, 75, 0.0, 11.4, 12.0, 74.50, '[0.0, 0.0, 1.0, 0.0, 0.60, 0.444, 0.400, 1.24]'),
-        ('CAT-9022', 'SPINDLE-42CR-40', 'ACCT-419', '42CrMo4', 'turned_shaft', 'Ø40x240mm 54HRC', 2.120, 45, 50, 9.2, 3.5, 13.0, 96.40, '[0.0, 0.0, 0.15, 1.0, 0.40, 0.595, 1.029, 1.10]'),
-        ('CAT-2205', 'BUSH-304-24x18', 'ACCT-312', '1.4301', 'turned_bush', 'Ø24x18mm H7', 0.052, 25, 35, 3.8, 0.0, 3.5, 18.40, '[0.0, 0.0, 0.0, 1.0, 0.24, 0.314, 1.207, 0.48]'),
-        ('CAT-5510', 'PIN-C45-10x32', 'ACCT-502', 'C45', 'turned_pin', 'Ø10x32mm h8', 0.019, 20, 25, 0.8, 0.0, 1.0, 4.90, '[0.0, 0.0, 0.0, 1.0, 0.10, 0.376, 0.700, 0.32]'),
-        ('CAT-6140', 'PLATE-S355-180', 'ACCT-208', 'S355', 'milled_block', '180x140x12mm M10', 2.210, 35, 40, 0.0, 6.8, 7.0, 38.60, '[0.0, 0.0, 1.0, 0.0, 1.50, 0.564, 0.700, 0.63]')`),
-      db.prepare(`INSERT OR IGNORE INTO machines VALUES
-        ('L1', 'lathe', 'CNC Turn-Mill L1', 'C/Y Ø320', 1),
-        ('L2', 'lathe', 'CNC Lathe L2', '2-Ax Ø250', 1),
-        ('M1', 'mill', 'VMC Mill M1', '3-Ax 1600x700', 1),
-        ('M2', 'mill', '5-Axis Center M2', '5-Ax Ø650', 1),
-        ('M3', 'mill', 'VMC Mill M3', '4-Ax 1000x550', 1),
-        ('M4', 'mill', 'VMC Mill M4', '3-Ax 1000x550', 1),
-        ('M5', 'mill', 'High-Speed Mill M5', '3-Ax 800x500', 1),
-        ('M6', 'mill', 'Horizontal Mill M6', '4-Ax Pallet', 1),
-        ('M7', 'mill', 'VMC Mill M7', '3-Ax 1200x600', 0)`),
-      db.prepare(`INSERT OR IGNORE INTO work_orders VALUES
-        ('WO-4410', 'DWG-4410-TUBE', 'ACCT-104', '1.4571', 'mill', 'M2', 10, 40, 19, 1, 45, 7.2, 91.0, 5, 0, 0, 0, 0, 'running', '2026-11-25T07:15:00Z'),
-        ('WO-7820', 'DWG-7820-FRAME', 'ACCT-208', 'S355', 'mill', 'M1', 20, 6, 0, 0, 95, 86.0, 0.0, 8, 5, 0, 0, 0, 'queued', '2026-11-25T08:40:00Z'),
-        ('WO-9150', 'DWG-9150-SHAFT', 'ACCT-419', '42CrMo4', 'lathe', 'L1', 30, 35, 0, 0, 45, 12.4, 0.0, 6, 4, 1, 0, 0, 'queued', '2026-11-25T09:10:00Z'),
-        ('WO-3090', 'DWG-3090-BLOCK', 'ACCT-312', '6082', 'mill', 'M2', 40, 50, 0, 0, 55, 11.8, 0.0, 3, 3, 1, 0, 0, 'queued', '2026-11-25T10:05:00Z'),
-        ('WO-6140', 'PLATE-S355-180', 'ACCT-208', 'S355', 'mill', 'M3', 50, 80, 0, 0, 35, 6.8, 0.0, 4, 0, 1, 0, 0, 'queued', '2026-11-25T11:20:00Z'),
-        ('WO-2205', 'BUSH-304-24x18', 'ACCT-312', '1.4301', 'lathe', 'L2', 60, 120, 120, 0, 25, 3.8, 476.0, 4, 0, 1, 1, 1, 'completed', '2026-11-24T14:20:00Z'),
-        ('WO-5510', 'PIN-C45-10x32', 'ACCT-502', 'C45', 'lathe', 'L2', 70, 250, 0, 0, 20, 1.1, 0.0, 2, 0, 1, 0, 0, 'queued', '2026-11-25T12:00:00Z'),
-        ('WO-4188', 'TUBE-16x2.0-620', 'ACCT-104', '1.4541', 'mill', 'M4', 80, 65, 0, 0, 40, 6.2, 0.0, 5, 0, 0, 0, 0, 'queued', '2026-11-25T13:15:00Z')`),
-      db.prepare(`INSERT OR IGNORE INTO active_timers VALUES ('TERM-01', 'WO-4410', 'OP-01', 'M2', 1, 'Produkcja', 0)`),
-      db.prepare(`INSERT OR IGNORE INTO time_events (wo_id, operator_code, machine_code, operation_num, activity, duration_min, source, created_at) VALUES
-        ('WO-4410', 'OP-01', 'M2', 1, 'Uzbrojenie', 35.0, 'online', '07:05'),
-        ('WO-4410', 'OP-01', 'M2', 1, 'Programowanie', 20.0, 'online', '07:40'),
-        ('WO-4410', 'OP-01', 'M2', 1, 'Produkcja', 36.0, 'online', '08:16')`),
-    ])
+  const seededRow = await db.prepare("SELECT val FROM system_meta WHERE key = 'seeded_v3'").first<{ val: string }>()
+  if (!seededRow || forceReseed) {
+    const stmts: D1PreparedStatement[] = [
+      db.prepare("INSERT OR REPLACE INTO system_meta (key, val) VALUES ('seeded_v3', '1')"),
+      db
+        .prepare("INSERT OR IGNORE INTO system_meta (key, val) VALUES ('shop_config', ?)")
+        .bind(JSON.stringify(DEFAULT_SHOP_CONFIG)),
+    ]
+
+    for (const s of INITIAL_SAMPLE_DOCS) {
+      stmts.push(
+        db
+          .prepare(
+            `INSERT OR REPLACE INTO intake_documents (id, label, pdf_name, sheet_name, static_url, is_sample, parsed_json, created_at)
+             VALUES (?, ?, ?, ?, ?, 1, ?, ?)`,
+          )
+          .bind(s.id, s.label, s.pdf_name, s.sheet_name, s.static_url, JSON.stringify(s.parsed), '2026-11-25T07:00:00Z'),
+      )
+    }
+
+    const catCount = await db.prepare('SELECT COUNT(*) AS cnt FROM historical_parts').first<{ cnt: number }>()
+    if (!catCount || Number(catCount.cnt) === 0 || forceReseed) {
+      stmts.push(
+        db.prepare(`INSERT OR REPLACE INTO historical_parts VALUES
+          ('CAT-4102', 'TUBE-12x1.5-980', 'ACCT-104', '1.4571', 'tube_cnc', 'Ro 12x1.5 L=980mm', 0.391, 45, 55, 2.8, 3.6, 6.8, 56.20, '[1.0, 0.0, 0.15, 0.2, 0.12, 0.748, 1.346, 0.63]'),
+          ('CAT-4188', 'TUBE-16x2.0-620', 'ACCT-104', '1.4541', 'tube_cnc', 'Ro 16x2.0 L=620mm', 0.435, 40, 60, 2.6, 3.4, 6.2, 48.90, '[1.0, 0.0, 0.15, 0.2, 0.16, 0.698, 1.346, 0.55]'),
+          ('CAT-7510', 'FRAME-S355-18M', 'ACCT-208', 'S355', 'welded_frame', '50x50x3 L=18400mm + RAL', 81.400, 90, 120, 0.0, 82.0, 80.0, 1285.00, '[0.0, 1.0, 0.25, 0.0, 1.40, 1.066, 0.700, 1.18]'),
+          ('CAT-3014', 'MANIFOLD-6082-60', 'ACCT-312', '6082', 'milled_block', '60x50x45mm 5-Axis', 0.335, 50, 75, 0.0, 11.4, 12.0, 74.50, '[0.0, 0.0, 1.0, 0.0, 0.60, 0.444, 0.400, 1.24]'),
+          ('CAT-9022', 'SPINDLE-42CR-40', 'ACCT-419', '42CrMo4', 'turned_shaft', 'Ø40x240mm 54HRC', 2.120, 45, 50, 9.2, 3.5, 13.0, 96.40, '[0.0, 0.0, 0.15, 1.0, 0.40, 0.595, 1.029, 1.10]'),
+          ('CAT-2205', 'BUSH-304-24x18', 'ACCT-312', '1.4301', 'turned_bush', 'Ø24x18mm H7', 0.052, 25, 35, 3.8, 0.0, 3.5, 18.40, '[0.0, 0.0, 0.0, 1.0, 0.24, 0.314, 1.207, 0.48]'),
+          ('CAT-5510', 'PIN-C45-10x32', 'ACCT-502', 'C45', 'turned_pin', 'Ø10x32mm h8', 0.019, 20, 25, 0.8, 0.0, 1.0, 4.90, '[0.0, 0.0, 0.0, 1.0, 0.10, 0.376, 0.700, 0.32]'),
+          ('CAT-6140', 'PLATE-S355-180', 'ACCT-208', 'S355', 'milled_block', '180x140x12mm M10', 2.210, 35, 40, 0.0, 6.8, 7.0, 38.60, '[0.0, 0.0, 1.0, 0.0, 1.50, 0.564, 0.700, 0.63]')`),
+      )
+    }
+
+    const machCount = await db.prepare('SELECT COUNT(*) AS cnt FROM machines').first<{ cnt: number }>()
+    if (!machCount || Number(machCount.cnt) === 0 || forceReseed) {
+      stmts.push(
+        db.prepare(`INSERT OR REPLACE INTO machines VALUES
+          ('L1', 'lathe', 'CNC Turn-Mill L1', 'C/Y Ø320', 1),
+          ('L2', 'lathe', 'CNC Lathe L2', '2-Ax Ø250', 1),
+          ('M1', 'mill', 'VMC Mill M1', '3-Ax 1600x700', 1),
+          ('M2', 'mill', '5-Axis Center M2', '5-Ax Ø650', 1),
+          ('M3', 'mill', 'VMC Mill M3', '4-Ax 1000x550', 1),
+          ('M4', 'mill', 'VMC Mill M4', '3-Ax 1000x550', 1),
+          ('M5', 'mill', 'High-Speed Mill M5', '3-Ax 800x500', 1),
+          ('M6', 'mill', 'Horizontal Mill M6', '4-Ax Pallet', 1),
+          ('M7', 'mill', 'VMC Mill M7', '3-Ax 1200x600', 0)`),
+      )
+    }
+
+    const woCount = await db.prepare('SELECT COUNT(*) AS cnt FROM work_orders').first<{ cnt: number }>()
+    if (!woCount || Number(woCount.cnt) === 0 || forceReseed) {
+      stmts.push(
+        db.prepare(`INSERT OR REPLACE INTO work_orders VALUES
+          ('WO-4410', 'DWG-4410-TUBE', 'ACCT-104', '1.4571', 'mill', 'M2', 10, 40, 19, 1, 45, 7.2, 91.0, 5, 0, 0, 0, 0, 'running', '2026-11-25T07:15:00Z'),
+          ('WO-7820', 'DWG-7820-FRAME', 'ACCT-208', 'S355', 'mill', 'M1', 20, 6, 0, 0, 95, 86.0, 0.0, 8, 5, 0, 0, 0, 'queued', '2026-11-25T08:40:00Z'),
+          ('WO-9150', 'DWG-9150-SHAFT', 'ACCT-419', '42CrMo4', 'lathe', 'L1', 30, 35, 0, 0, 45, 12.4, 0.0, 6, 4, 1, 0, 0, 'queued', '2026-11-25T09:10:00Z'),
+          ('WO-3090', 'DWG-3090-BLOCK', 'ACCT-312', '6082', 'mill', 'M2', 40, 50, 0, 0, 55, 11.8, 0.0, 3, 3, 1, 0, 0, 'queued', '2026-11-25T10:05:00Z'),
+          ('WO-6140', 'PLATE-S355-180', 'ACCT-208', 'S355', 'mill', 'M3', 50, 80, 0, 0, 35, 6.8, 0.0, 4, 0, 1, 0, 0, 'queued', '2026-11-25T11:20:00Z'),
+          ('WO-2205', 'BUSH-304-24x18', 'ACCT-312', '1.4301', 'lathe', 'L2', 60, 120, 120, 0, 25, 3.8, 476.0, 4, 0, 1, 1, 1, 'completed', '2026-11-24T14:20:00Z')`),
+      )
+    }
+
+    await db.batch(stmts)
+  }
+}
+
+export async function getShopRatesConfig(db: D1Database): Promise<ShopRatesConfig> {
+  const row = await db.prepare("SELECT val FROM system_meta WHERE key = 'shop_config'").first<{ val: string }>()
+  if (!row) return DEFAULT_SHOP_CONFIG
+  try {
+    return { ...DEFAULT_SHOP_CONFIG, ...(JSON.parse(row.val) as Partial<ShopRatesConfig>) }
+  } catch {
+    return DEFAULT_SHOP_CONFIG
+  }
+}
+
+export async function notifyCrmWebhook(db: D1Database, eventType: string, payload: Record<string, unknown>) {
+  const cfg = await getShopRatesConfig(db)
+  if (!cfg.crmWebhookUrl || !cfg.crmWebhookUrl.startsWith('http')) return { sent: false }
+  try {
+    const resp = await fetch(cfg.crmWebhookUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        event: eventType,
+        timestamp: new Date().toISOString(),
+        data: payload,
+      }),
+      signal: AbortSignal.timeout(4000),
+    })
+    return { sent: true, status: resp.status }
+  } catch {
+    return { sent: false, status: 0 }
   }
 }
 
 // ---------------------------------------------------------------------------
-// Pure Web-Streams XLSX/CSV Reader & Edge Physics Fallback (for *.workers.dev)
+// PDF Binary Chunk Storage Helpers (Supports Multi-MB Uploaded PDFs in D1)
 // ---------------------------------------------------------------------------
-function base64ToUint8(b64: string): Uint8Array {
-  const bin = atob(b64)
+async function savePdfChunks(db: D1Database, docId: string, pdfBase64: string) {
+  await db.prepare('DELETE FROM intake_pdf_chunks WHERE doc_id = ?').bind(docId).run()
+  const chunkSize = 450_000
+  const stmts: D1PreparedStatement[] = []
+  let idx = 0
+  for (let offset = 0; offset < pdfBase64.length; offset += chunkSize) {
+    const slice = pdfBase64.slice(offset, offset + chunkSize)
+    stmts.push(
+      db
+        .prepare('INSERT INTO intake_pdf_chunks (doc_id, chunk_idx, b64_data) VALUES (?, ?, ?)')
+        .bind(docId, idx++, slice),
+    )
+  }
+  if (stmts.length > 0) {
+    await db.batch(stmts)
+  }
+}
+
+export async function readPdfBytesFromD1(db: D1Database, docId: string): Promise<{ bytes: Uint8Array; filename: string } | null> {
+  await ensureDbReady(db)
+  const doc = await db
+    .prepare('SELECT pdf_name FROM intake_documents WHERE id = ?')
+    .bind(docId)
+    .first<{ pdf_name: string }>()
+  if (!doc) return null
+
+  const { results } = await db
+    .prepare('SELECT b64_data FROM intake_pdf_chunks WHERE doc_id = ? ORDER BY chunk_idx ASC')
+    .bind(docId)
+    .all<{ b64_data: string }>()
+  if (!results || results.length === 0) return null
+
+  const fullB64 = results.map((r) => r.b64_data).join('')
+  return { bytes: base64ToUint8(fullB64), filename: doc.pdf_name }
+}
+
+// ---------------------------------------------------------------------------
+// Universal Edge PDF & XLSX Parser (Fault-Tolerant on Any Scanned or Vector PDF)
+// ---------------------------------------------------------------------------
+export function base64ToUint8(b64: string): Uint8Array {
+  const clean = b64.includes(',') ? b64.split(',')[1] : b64
+  const bin = atob(clean)
   const out = new Uint8Array(bin.length)
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
   return out
@@ -348,7 +708,6 @@ async function extractXlsxOrCsvText(bytes: Uint8Array, name: string): Promise<st
   if (!name.toLowerCase().endsWith('.xlsx')) {
     return new TextDecoder().decode(bytes)
   }
-  // Minimal ZIP local-file-header reader for xl/sharedStrings.xml & xl/worksheets/sheet1.xml
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   const chunks: string[] = []
   let offset = 0
@@ -374,19 +733,18 @@ async function extractXlsxOrCsvText(bytes: Uint8Array, name: string): Promise<st
           const buf = await new Response(ds.readable).arrayBuffer()
           chunks.push(new TextDecoder().decode(buf))
         } catch {
-          // ignore malformed entry
+          // ignore
         }
       }
     }
     offset = dataStart + compSize
   }
-  const rawXml = chunks.join(' ')
-  return rawXml.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+  return chunks.join(' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
 }
 
 function detectMaterialEdge(text: string) {
   const upper = text.toUpperCase()
-  const expMatches = [...upper.matchAll(/(?:MATERIAL|MAT\.?|MATERIAŁ)\s*[:=]\s*([A-Z0-9.-]+)/g)]
+  const expMatches = [...upper.matchAll(/(?:MATERIAL|MAT\.?|MATERIAŁ|GATUNEK)\s*[:=]\s*([A-Z0-9.-]+)/g)]
   for (const m of expMatches) {
     for (const [k, meta] of Object.entries(ALLOY_DB)) {
       if (m[1].includes(k)) return { code: k, meta }
@@ -399,29 +757,54 @@ function detectMaterialEdge(text: string) {
   return { code: 'S355', meta: ALLOY_DB.S355 }
 }
 
-async function edgeParsePdfAndRfq(
+export async function parsePdfUniversal(
   pdfBase64: string,
   fileName: string,
   sheetBase64?: string,
   sheetName?: string,
 ): Promise<ParsedDrawingResult> {
+  // Try local Python 3.12 engine first if running locally
+  try {
+    const resp = await fetch('http://127.0.0.1:8799/parse', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fileName, pdfBase64, sheetName, sheetBase64 }),
+      signal: AbortSignal.timeout(2500),
+    })
+    if (resp.ok) {
+      return (await resp.json()) as ParsedDrawingResult
+    }
+  } catch {
+    // Run native Cloudflare Edge parser
+  }
+
   const t0 = Date.now()
-  const pdfBytes = base64ToUint8(pdfBase64)
-  const pdf = await getDocumentProxy(pdfBytes)
-  const { totalPages, text } = await extractText(pdf, { mergePages: true })
-  const rawText = (typeof text === 'string' ? text : (text as string[]).join('\n')).trim()
+  let totalPages = 1
+  let rawText = ''
+  try {
+    const pdfBytes = base64ToUint8(pdfBase64)
+    const pdf = await getDocumentProxy(pdfBytes)
+    const extracted = await extractText(pdf, { mergePages: true })
+    totalPages = extracted.totalPages || 1
+    rawText = (typeof extracted.text === 'string' ? extracted.text : (extracted.text as string[]).join('\n')).trim()
+  } catch {
+    // Graceful fallback if encrypted or raster-only scan PDF
+    rawText = ''
+  }
+
   const charCount = rawText.length
+  const cleanFileStem = fileName.replace(/\.pdf$/i, '').trim()
 
   const mPart = rawText.match(/(?:DWG\s*NO|PART\s*NO|NR\s*RYS\.?|RYSUNEK)\s*[:=]\s*([A-Z0-9\-_/]+)/i)
-  const partNumber = mPart ? mPart[1].trim() : fileName.replace(/\.pdf$/i, '')
+  const partNumber = mPart ? mPart[1].trim() : cleanFileStem
 
   const mAcct = rawText.match(/(?:ACCOUNT|CLIENT|KLIENT|BUYER)\s*[:=]\s*([A-Z0-9\-_]+)/i)
-  let customer = mAcct ? mAcct[1].trim() : 'ACCT-GEN'
+  let customer = mAcct ? mAcct[1].trim() : 'ACCT-NEW'
 
-  const { code: matCode, meta: matMeta } = detectMaterialEdge(rawText)
+  const { code: matCode, meta: matMeta } = detectMaterialEdge(`${rawText} ${cleanFileStem}`)
   const { rho, km } = matMeta
 
-  const mMass = rawText.match(/(?:Mass|Masa|Weight)\s*[:=]?\s*(\d+(?:[.,]\d+)?)\s*kg/i)
+  const mMass = rawText.match(/(?:Mass|Masa|Weight|Waga)\s*[:=]?\s*(\d+(?:[.,]\d+)?)\s*kg/i)
   const statedMass = mMass ? parseFloat(mMass[1].replace(',', '.')) : null
 
   const mTol = rawText.match(/(ISO\s*2768\s*-\s*[A-Za-z]+|±\s*0\.\d+\s*mm)/i)
@@ -429,7 +812,7 @@ async function edgeParsePdfAndRfq(
   const tightTol = /±\s*0\.0[1-5]|ISO\s*2768\s*-\s*f|[Hhkjs][67]\b/.test(rawText)
 
   const mRa = rawText.match(/Ra\s*(\d+(?:[.,]\d+)?)/i)
-  const raVal = mRa ? parseFloat(mRa[1].replace(',', '.')) : 6.3
+  const raVal = mRa ? parseFloat(mRa[1].replace(',', '.')) : 3.2
   const surfaceRa = `Ra ${raVal}`
   const fineRa = raVal <= 1.6
 
@@ -467,18 +850,22 @@ async function edgeParsePdfAndRfq(
     ),
   ]
   const tubeMatch = rawText.match(/(?:Ro|Rura|Tube|PIPE)\s*(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)/i)
-  const turnedMatch = rawText.match(/(?:Turned\s*envelope\s*[:=]?\s*)?[Ø⌀]\s*(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)\s*mm/i)
-  const blockMatch = rawText.match(/(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)\s*mm/i)
+  const turnedMatch = rawText.match(/(?:Turned\s*envelope\s*[:=]?\s*)?[Ø⌀]\s*(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)\s*(?:mm)?/i)
+  const blockMatch = rawText.match(/(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)\s*(?:mm)?/i)
 
   const warnings: string[] = []
-  if (charCount < 25) warnings.push('Low vector text density (<25 chars) — verify raster/OCR dimensions.')
-  if (missingSubDwg) warnings.push('BOM references child item marked [SUB-DWG REQUIRED] — verify sub-component geometry.')
+  if (charCount < 20) {
+    warnings.push('Scanned/raster PDF detected — verify or edit dimensions in the fields below.')
+  }
+  if (missingSubDwg) {
+    warnings.push('BOM references child item marked [SUB-DWG REQUIRED] — verify sub-component geometry.')
+  }
 
   let category = 'milled_general'
   let totalLenMm = 120
   let maxCross = 45
   let volCm3 = 85
-  let dimensions = 'Custom CAD Geometry'
+  let dimensions = '120x45x25 mm'
   let setupMin = 40
   let progMin = 50
   let latheMin = Number((1.5 / km).toFixed(1))
@@ -560,7 +947,7 @@ async function edgeParsePdfAndRfq(
     vType = [0, 0, 1, 0]
   }
 
-  const calcMassKg = Number(((volCm3 * rho) / 1000).toFixed(3))
+  const calcMassKg = Number(Math.max(0.02, (volCm3 * rho) / 1000).toFixed(3))
   const massKg = statedMass ?? calcMassKg
   const materialPln = Number(Math.max(1.5, massKg * 1.18 * matMeta.pln_kg).toFixed(2))
   const coopDays = hasCoating || hasHardening ? 5 : 0
@@ -574,7 +961,7 @@ async function edgeParsePdfAndRfq(
     const flatSheet = await extractXlsxOrCsvText(base64ToUint8(sheetBase64), sheetName)
     if (/free[\s-]?issue|powierzony|customer[\s-]?supplied/i.test(flatSheet)) freeIssue = true
     const acctM = flatSheet.toUpperCase().match(/(ACCT-\d{3,5})/)
-    if (acctM && customer === 'ACCT-GEN') customer = acctM[1]
+    if (acctM && customer === 'ACCT-NEW') customer = acctM[1]
 
     const hasSheetMat = Object.keys(ALLOY_DB).some((k) => flatSheet.toUpperCase().includes(k))
     if (hasSheetMat) {
@@ -597,7 +984,7 @@ async function edgeParsePdfAndRfq(
         field: 'Cut Length (mm)',
         pdf_value: `${totalLenMm} mm`,
         rfq_value: `${rfqLen} mm`,
-        delta: `${diff >= 0 ? '+' : ''}${diff.toFixed(1)} mm (${diff >= 0 ? '+' : ''}${((diff / Math.max(1, totalLenMm)) * 100).toFixed(2)}%)`,
+        delta: `${diff >= 0 ? '+' : ''}${diff.toFixed(1)} mm`,
       })
     }
     const standaloneNums = [...flatSheet.matchAll(/(?<![.\d-])(\d{1,4})(?![.\d-])/g)]
@@ -605,10 +992,6 @@ async function edgeParsePdfAndRfq(
       .filter((n) => [1, 2, 5, 10, 15, 20, 25, 30, 50, 100, 200, 250, 500, 1000].includes(n))
     const uniq = Array.from(new Set(standaloneNums)).sort((a, b) => a - b)
     if (uniq.length >= 4) tiers = uniq
-  }
-
-  for (const d of discrepancies) {
-    warnings.push(`Spec conflict [${d.field}]: PDF=${d.pdf_value} vs XLSX=${d.rfq_value} (${d.delta})`)
   }
 
   const normCross = Number(Math.min(1.5, maxCross / 100).toFixed(3))
@@ -673,11 +1056,11 @@ async function edgeParsePdfAndRfq(
   }
 }
 
-function edgeSolveSchedule(
+export function edgeSolveSchedule(
   params: ScheduleParams,
   dbMachines: MachineRow[],
   orders: WorkOrderRow[],
-): Omit<ScheduleResult, 'db_machines' | 'python_snippet'> {
+): Omit<ScheduleResult, 'db_machines'> {
   const t0 = Date.now()
   const effDayMin = Number((params.shifts * params.shift_min * (params.oee_pct / 100)).toFixed(1))
   const availOps = Math.max(1, params.operators_per_shift - params.absent_ops)
@@ -849,9 +1232,6 @@ function edgeSolveSchedule(
   }
 }
 
-// ---------------------------------------------------------------------------
-// Cosine Similarity Helper against D1 historical_parts
-// ---------------------------------------------------------------------------
 function cosineSimilarity(a: number[], b: number[]): number {
   const len = Math.min(a.length, b.length)
   let dot = 0
@@ -866,8 +1246,7 @@ function cosineSimilarity(a: number[], b: number[]): number {
   return dot / (Math.sqrt(na) * Math.sqrt(nb))
 }
 
-async function queryD1SimilarParts(db: D1Database, vec: number[]) {
-  const t0 = Date.now()
+export async function queryD1SimilarParts(db: D1Database, vec?: number[]) {
   const { results } = await db
     .prepare(
       'SELECT id, part_number, customer, material, category, dimensions, mass_kg, setup_min, prog_min, lathe_min, mill_min, quoted_cnc_min, unit_price_pln, vec_json FROM historical_parts',
@@ -889,6 +1268,7 @@ async function queryD1SimilarParts(db: D1Database, vec: number[]) {
       vec_json: string
     }>()
 
+  const targetVec = vec && vec.length > 0 ? vec : [0, 0, 1, 0, 0.5, 0.5, 0.7, 0.5]
   const scored: HistoricalMatch[] = (results || []).map((row) => {
     let rowVec: number[] = []
     try {
@@ -896,7 +1276,7 @@ async function queryD1SimilarParts(db: D1Database, vec: number[]) {
     } catch {
       rowVec = [0, 0, 1, 0, 0.5, 0.5, 0.7, 0.5]
     }
-    const sim = cosineSimilarity(vec, rowVec)
+    const sim = cosineSimilarity(targetVec, rowVec)
     return {
       id: row.id,
       part_number: row.part_number,
@@ -917,64 +1297,211 @@ async function queryD1SimilarParts(db: D1Database, vec: number[]) {
 
   scored.sort((a, b) => b.similarity_pct - a.similarity_pct)
   return {
-    matches: scored.slice(0, 5),
+    matches: scored.slice(0, 8),
     catalog_count: scored.length,
-    d1_latency_ms: Math.max(1, Date.now() - t0),
+  }
+}
+
+export async function listIntakeDocuments(db: D1Database): Promise<IntakeDocumentSummary[]> {
+  await ensureDbReady(db)
+  const { results } = await db
+    .prepare('SELECT id, label, pdf_name, sheet_name, static_url, is_sample, parsed_json, created_at FROM intake_documents ORDER BY created_at DESC')
+    .all<{
+      id: string
+      label: string
+      pdf_name: string
+      sheet_name: string | null
+      static_url: string | null
+      is_sample: number
+      parsed_json: string
+      created_at: string
+    }>()
+
+  return (results || []).map((r) => ({
+    id: r.id,
+    label: r.label,
+    pdf_name: r.pdf_name,
+    sheet_name: r.sheet_name,
+    pdf_view_url: r.static_url || `/api/doc-pdf?id=${encodeURIComponent(r.id)}`,
+    is_sample: r.is_sample,
+    parsed: JSON.parse(r.parsed_json) as ParsedDrawingResult,
+    created_at: r.created_at,
+  }))
+}
+
+async function buildQuoteWorkspace(db: D1Database, activeId?: string): Promise<QuoteWorkspaceResponse> {
+  const docs = await listIntakeDocuments(db)
+  const activeDoc = (activeId ? docs.find((d) => d.id === activeId) : docs[0]) ?? docs[0] ?? null
+  const { matches, catalog_count } = await queryD1SimilarParts(db, activeDoc?.parsed.vec)
+  const shopConfig = await getShopRatesConfig(db)
+  return {
+    documents: docs,
+    activeDoc,
+    matches,
+    catalog_count,
+    shopConfig,
   }
 }
 
 // ---------------------------------------------------------------------------
-// Server Functions — Page 1: Quote Engine
+// Server Functions — Page 1: Quote Workspace & Full CRUD
 // ---------------------------------------------------------------------------
+export const getQuoteWorkspace = createServerFn({ method: 'GET' }).handler(async (): Promise<QuoteWorkspaceResponse> => {
+  const db = env.DB
+  await ensureDbReady(db)
+  return buildQuoteWorkspace(db)
+})
+
+export const selectIntakeDocument = createServerFn({ method: 'POST' })
+  .validator((input: { docId: string }) => input)
+  .handler(async ({ data }): Promise<QuoteWorkspaceResponse> => {
+    const db = env.DB
+    await ensureDbReady(db)
+    return buildQuoteWorkspace(db, data.docId)
+  })
+
 export const analyzeIntakeFiles = createServerFn({ method: 'POST' })
   .validator(
     (input: { fileName: string; pdfBase64: string; sheetName?: string; sheetBase64?: string }) => input,
   )
-  .handler(async ({ data }): Promise<QuoteAnalysisResponse> => {
+  .handler(async ({ data }): Promise<QuoteWorkspaceResponse> => {
     const db = env.DB
     await ensureDbReady(db)
 
-    let parsed: ParsedDrawingResult | null = null
-    try {
-      const resp = await fetch('http://127.0.0.1:8799/parse', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data),
-        signal: AbortSignal.timeout(3500),
-      })
-      if (resp.ok) {
-        parsed = (await resp.json()) as ParsedDrawingResult
-      }
-    } catch {
-      // Fallback to native Cloudflare Edge unpdf + Web-Streams XLSX parser
-    }
-
-    if (!parsed) {
-      parsed = await edgeParsePdfAndRfq(data.pdfBase64, data.fileName, data.sheetBase64, data.sheetName)
-    }
-
-    const { matches, catalog_count, d1_latency_ms } = await queryD1SimilarParts(db, parsed.vec)
+    const parsed = await parsePdfUniversal(data.pdfBase64, data.fileName, data.sheetBase64, data.sheetName)
+    const docId = `DOC-${Date.now().toString(36).toUpperCase()}`
+    const shortLabel = data.sheetName
+      ? `${parsed.part_number.slice(0, 18)} + XLSX`
+      : parsed.part_number.slice(0, 22)
 
     await db
       .prepare(
-        'INSERT INTO pipeline_runs (stream_topic, ref_code, payload_summary, latency_ms, created_at) VALUES (?, ?, ?, ?, ?)',
+        `INSERT INTO intake_documents (id, label, pdf_name, sheet_name, static_url, is_sample, parsed_json, created_at)
+         VALUES (?, ?, ?, ?, NULL, 0, ?, ?)`,
       )
-      .bind(
-        'quote.pdf.parse',
-        parsed.part_number,
-        `${parsed.engine} | ${parsed.material} | ${parsed.dimensions} | top=${matches[0]?.similarity_pct ?? 0}%`,
-        parsed.latency_ms + d1_latency_ms,
-        new Date().toISOString(),
-      )
+      .bind(docId, shortLabel, data.fileName, data.sheetName ?? null, JSON.stringify(parsed), new Date().toISOString())
       .run()
 
-    return {
-      parsed,
-      matches,
-      catalog_count,
-      d1_latency_ms,
-      python_snippet: PYTHON_PARSE_SNIPPET,
+    await savePdfChunks(db, docId, data.pdfBase64)
+    await notifyCrmWebhook(db, 'quote.document_uploaded', {
+      docId,
+      fileName: data.fileName,
+      partNumber: parsed.part_number,
+      material: parsed.material,
+      massKg: parsed.mass_kg,
+    })
+
+    return buildQuoteWorkspace(db, docId)
+  })
+
+export const updateDocumentSpec = createServerFn({ method: 'POST' })
+  .validator(
+    (input: {
+      docId: string
+      partNumber: string
+      customer: string
+      material: string
+      dimensions: string
+      massKg: number
+      surfaceRa: string
+    }) => input,
+  )
+  .handler(async ({ data }): Promise<QuoteWorkspaceResponse> => {
+    const db = env.DB
+    await ensureDbReady(db)
+    const row = await db
+      .prepare('SELECT parsed_json FROM intake_documents WHERE id = ?')
+      .bind(data.docId)
+      .first<{ parsed_json: string }>()
+    if (row) {
+      const parsed = JSON.parse(row.parsed_json) as ParsedDrawingResult
+      parsed.part_number = data.partNumber.trim() || parsed.part_number
+      parsed.customer = data.customer.trim() || parsed.customer
+      parsed.material = data.material.trim().toUpperCase() || parsed.material
+      parsed.dimensions = data.dimensions.trim() || parsed.dimensions
+      parsed.mass_kg = Math.max(0.001, Number(data.massKg) || parsed.mass_kg)
+      parsed.surface_ra = data.surfaceRa.trim() || parsed.surface_ra
+
+      await db
+        .prepare('UPDATE intake_documents SET label = ?, parsed_json = ? WHERE id = ?')
+        .bind(parsed.part_number.slice(0, 22), JSON.stringify(parsed), data.docId)
+        .run()
     }
+    return buildQuoteWorkspace(db, data.docId)
+  })
+
+export const deleteIntakeDocument = createServerFn({ method: 'POST' })
+  .validator((input: { docId: string }) => input)
+  .handler(async ({ data }): Promise<QuoteWorkspaceResponse> => {
+    const db = env.DB
+    await ensureDbReady(db)
+
+    if (data.docId === '*') {
+      await db.batch([
+        db.prepare('DELETE FROM intake_documents'),
+        db.prepare('DELETE FROM intake_pdf_chunks'),
+      ])
+    } else if (data.docId === 'SAMPLES') {
+      await db.prepare('DELETE FROM intake_documents WHERE is_sample = 1').run()
+    } else {
+      await db.batch([
+        db.prepare('DELETE FROM intake_documents WHERE id = ?').bind(data.docId),
+        db.prepare('DELETE FROM intake_pdf_chunks WHERE doc_id = ?').bind(data.docId),
+      ])
+    }
+    return buildQuoteWorkspace(db)
+  })
+
+export const saveShopConfig = createServerFn({ method: 'POST' })
+  .validator((input: Partial<ShopRatesConfig>) => input)
+  .handler(async ({ data }) => {
+    const db = env.DB
+    await ensureDbReady(db)
+    const current = await getShopRatesConfig(db)
+    const merged: ShopRatesConfig = { ...current, ...data }
+    await db
+      .prepare("INSERT OR REPLACE INTO system_meta (key, val) VALUES ('shop_config', ?)")
+      .bind(JSON.stringify(merged))
+      .run()
+    return { ok: true, shopConfig: merged }
+  })
+
+export const testCrmWebhookPing = createServerFn({ method: 'POST' })
+  .validator((input: { webhookUrl: string }) => input)
+  .handler(async ({ data }) => {
+    const db = env.DB
+    await ensureDbReady(db)
+    const current = await getShopRatesConfig(db)
+    const merged = { ...current, crmWebhookUrl: data.webhookUrl.trim() }
+    await db
+      .prepare("INSERT OR REPLACE INTO system_meta (key, val) VALUES ('shop_config', ?)")
+      .bind(JSON.stringify(merged))
+      .run()
+    const res = await notifyCrmWebhook(db, 'crm.connection_test', {
+      source: 'CNC Flow Engine',
+      sampleDealStage: 'Quote Sent',
+      sampleQuoteTotalPln: 1582.67,
+    })
+    return { ok: true, ...res }
+  })
+
+export const resetDemoDatabase = createServerFn({ method: 'POST' })
+  .validator((input: { mode: 'restore_demo' | 'wipe_all' }) => input)
+  .handler(async ({ data }) => {
+    const db = env.DB
+    if (data.mode === 'wipe_all') {
+      await ensureDbReady(db)
+      await db.batch([
+        db.prepare('DELETE FROM intake_documents'),
+        db.prepare('DELETE FROM intake_pdf_chunks'),
+        db.prepare('DELETE FROM historical_parts'),
+        db.prepare('DELETE FROM work_orders'),
+        db.prepare('DELETE FROM time_events'),
+      ])
+      return { ok: true }
+    }
+    await ensureDbReady(db, true)
+    return { ok: true }
   })
 
 export const savePartToCatalog = createServerFn({ method: 'POST' })
@@ -1023,8 +1550,22 @@ export const savePartToCatalog = createServerFn({ method: 'POST' })
       )
       .run()
 
-    const { matches, catalog_count, d1_latency_ms } = await queryD1SimilarParts(db, data.vec)
-    return { ok: true, id: cleanId, matches, catalog_count, d1_latency_ms }
+    const { matches, catalog_count } = await queryD1SimilarParts(db, data.vec)
+    return { ok: true, id: cleanId, matches, catalog_count }
+  })
+
+export const deleteCatalogPart = createServerFn({ method: 'POST' })
+  .validator((input: { id: string; vec?: number[] }) => input)
+  .handler(async ({ data }) => {
+    const db = env.DB
+    await ensureDbReady(db)
+    if (data.id === '*') {
+      await db.prepare('DELETE FROM historical_parts').run()
+    } else {
+      await db.prepare('DELETE FROM historical_parts WHERE id = ?').bind(data.id).run()
+    }
+    const { matches, catalog_count } = await queryD1SimilarParts(db, data.vec)
+    return { ok: true, matches, catalog_count }
   })
 
 export const pushQuoteToProduction = createServerFn({ method: 'POST' })
@@ -1039,6 +1580,7 @@ export const pushQuoteToProduction = createServerFn({ method: 'POST' })
       cycleMin: number
       steelLeadDays: number
       coopDays: number
+      unitPricePln?: number
     }) => input,
   )
   .handler(async ({ data }) => {
@@ -1073,6 +1615,15 @@ export const pushQuoteToProduction = createServerFn({ method: 'POST' })
       )
       .run()
 
+    await notifyCrmWebhook(db, 'production.work_order_created', {
+      woId,
+      partNumber: data.partNumber,
+      customer: data.customer,
+      qty: data.qty,
+      unitPricePln: data.unitPricePln ?? null,
+      crmStage: 'In Production',
+    })
+
     return { ok: true, woId }
   })
 
@@ -1093,19 +1644,19 @@ export const runProductionSchedule = createServerFn({ method: 'POST' })
     const dbMachines = machRes.results || []
     const workOrders = woRes.results || []
 
-    let solved: Omit<ScheduleResult, 'db_machines' | 'python_snippet'> | null = null
+    let solved: Omit<ScheduleResult, 'db_machines'> | null = null
     try {
       const resp = await fetch('http://127.0.0.1:8799/schedule', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ params, machines: dbMachines, work_orders: workOrders }),
-        signal: AbortSignal.timeout(3000),
+        signal: AbortSignal.timeout(2500),
       })
       if (resp.ok) {
-        solved = (await resp.json()) as Omit<ScheduleResult, 'db_machines' | 'python_snippet'>
+        solved = (await resp.json()) as Omit<ScheduleResult, 'db_machines'>
       }
     } catch {
-      // Fallback to identical edge discrete solver
+      // Edge discrete solver
     }
 
     if (!solved) {
@@ -1115,7 +1666,6 @@ export const runProductionSchedule = createServerFn({ method: 'POST' })
     return {
       ...solved,
       db_machines: dbMachines,
-      python_snippet: PYTHON_SOLVE_SNIPPET,
     }
   })
 
@@ -1214,7 +1764,11 @@ export const mutateWorkOrder = createServerFn({ method: 'POST' })
     }
 
     if (data.action === 'delete') {
-      await db.prepare('DELETE FROM work_orders WHERE id = ?').bind(data.woId).run()
+      if (data.woId === '*') {
+        await db.prepare('DELETE FROM work_orders').run()
+      } else {
+        await db.prepare('DELETE FROM work_orders WHERE id = ?').bind(data.woId).run()
+      }
       return { ok: true }
     }
 
@@ -1234,9 +1788,9 @@ export const toggleMachineStatus = createServerFn({ method: 'POST' })
   })
 
 // ---------------------------------------------------------------------------
-// Server Functions — Page 3: Dedicated Mobile Shop-Floor Terminal
+// Server Functions — Page 3: Operator App & Logs
 // ---------------------------------------------------------------------------
-async function readMobileSnapshot(db: D1Database) {
+export async function readMobileSnapshot(db: D1Database) {
   await ensureDbReady(db)
   let timer = await db
     .prepare('SELECT * FROM active_timers WHERE terminal_id = ?')
@@ -1245,19 +1799,22 @@ async function readMobileSnapshot(db: D1Database) {
 
   const nowMs = Date.now()
   if (!timer || timer.started_at_ms <= 0 || nowMs - timer.started_at_ms > 12 * 3600 * 1000) {
+    const firstWo = await db.prepare('SELECT id, machine_code FROM work_orders ORDER BY priority ASC LIMIT 1').first<{ id: string; machine_code: string }>()
     const initialStart = nowMs - 14 * 60 * 1000 - 22 * 1000
+    const woId = firstWo?.id ?? 'WO-NONE'
+    const machCode = firstWo?.machine_code ?? 'M1'
     await db
       .prepare(
         `INSERT OR REPLACE INTO active_timers (terminal_id, wo_id, operator_code, machine_code, operation_num, activity, started_at_ms)
-         VALUES ('TERM-01', 'WO-4410', 'OP-01', 'M2', 1, 'Produkcja', ?)`,
+         VALUES ('TERM-01', ?, 'OP-01', ?, 1, 'Produkcja', ?)`,
       )
-      .bind(initialStart)
+      .bind(woId, machCode, initialStart)
       .run()
     timer = {
       terminal_id: 'TERM-01',
-      wo_id: 'WO-4410',
+      wo_id: woId,
       operator_code: 'OP-01',
-      machine_code: 'M2',
+      machine_code: machCode,
       operation_num: 1,
       activity: 'Produkcja',
       started_at_ms: initialStart,
@@ -1266,7 +1823,7 @@ async function readMobileSnapshot(db: D1Database) {
 
   const [woRes, evRes, machRes] = await Promise.all([
     db.prepare('SELECT * FROM work_orders ORDER BY priority ASC, created_at ASC').all<WorkOrderRow>(),
-    db.prepare('SELECT * FROM time_events ORDER BY id DESC LIMIT 25').all<TimeEventRow>(),
+    db.prepare('SELECT * FROM time_events ORDER BY id DESC LIMIT 30').all<TimeEventRow>(),
     db.prepare('SELECT id, machine_type, label, axes, online FROM machines ORDER BY id ASC').all<MachineRow>(),
   ])
 
@@ -1303,7 +1860,7 @@ export const switchMobileTimer = createServerFn({ method: 'POST' })
       .bind('TERM-01')
       .first<ActiveTimerRow>()
 
-    if (prev && prev.started_at_ms > 0) {
+    if (prev && prev.started_at_ms > 0 && prev.wo_id !== 'WO-NONE') {
       const durMin = Number(Math.max(0.2, (nowMs - prev.started_at_ms) / 60000).toFixed(2))
       const hhmm = new Date(nowMs).toTimeString().slice(0, 5)
       await db.batch([
@@ -1328,6 +1885,19 @@ export const switchMobileTimer = createServerFn({ method: 'POST' })
         .bind(data.woId),
     ])
 
+    return readMobileSnapshot(db)
+  })
+
+export const deleteTimeEvent = createServerFn({ method: 'POST' })
+  .validator((input: { id: number | 'ALL' }) => input)
+  .handler(async ({ data }) => {
+    const db = env.DB
+    await ensureDbReady(db)
+    if (data.id === 'ALL') {
+      await db.prepare('DELETE FROM time_events').run()
+    } else {
+      await db.prepare('DELETE FROM time_events WHERE id = ?').bind(data.id).run()
+    }
     return readMobileSnapshot(db)
   })
 
@@ -1422,6 +1992,14 @@ export const submitMobileQc = createServerFn({ method: 'POST' })
       .run()
 
     const wzNumber = `WZ/2026/${data.woId.replace('WO-', '')}`
+    await notifyCrmWebhook(db, 'shipping.wz_issued', {
+      woId: data.woId,
+      wzNumber,
+      qtyOk: data.qtyOk,
+      qtyNok: data.qtyNok,
+      crmStage: 'Ready to Invoice / Shipped',
+    })
+
     const snapshot = await readMobileSnapshot(db)
     return { ...snapshot, wz_number: wzNumber }
   })

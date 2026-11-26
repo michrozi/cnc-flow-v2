@@ -11,6 +11,7 @@ import {
   Play,
   RefreshCw,
   ShieldCheck,
+  Trash2,
   Wifi,
   Wrench,
 } from 'lucide-react'
@@ -20,6 +21,7 @@ import { Switch } from '#/components/ui/switch'
 import { useAppPrefs } from '#/lib/i18n'
 import { cn } from '#/lib/utils'
 import {
+  deleteTimeEvent,
   flushOfflineEvents,
   getMobileState,
   submitMobileQc,
@@ -753,8 +755,20 @@ function MobileTerminalPage() {
           </div>
 
           <div className="rounded-lg border border-border bg-card overflow-hidden">
-            <div className="border-b border-border px-4 py-3">
+            <div className="border-b border-border px-4 py-3 flex items-center justify-between">
               <span className="text-sm font-medium">{t('Ostatnie meldunki z hali', 'Recent Shop-Floor Logs')}</span>
+              {events.length > 0 && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const snap = await deleteTimeEvent({ data: { id: 'ALL' } })
+                    applySnapshot(snap)
+                  }}
+                  className="text-xs text-muted-foreground hover:text-rose-500 cursor-pointer"
+                >
+                  {t('Wyczyść historię', 'Clear logs')}
+                </button>
+              )}
             </div>
 
             <div className="divide-y divide-border font-mono text-xs max-h-[280px] overflow-y-auto">
@@ -773,6 +787,16 @@ function MobileTerminalPage() {
                     {ev.source === 'offline-sync' && <Badge variant="warning">Offline Sync</Badge>}
                     <span className="font-semibold">{ev.duration_min} min</span>
                     <span className="text-muted-foreground">{ev.created_at}</span>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const snap = await deleteTimeEvent({ data: { id: ev.id } })
+                        applySnapshot(snap)
+                      }}
+                      className="text-muted-foreground hover:text-rose-500 cursor-pointer"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
                   </div>
                 </div>
               ))}

@@ -402,7 +402,21 @@ function ProductionCalculatorPage() {
           {/* Work Orders Queue */}
           <div className="rounded-lg border border-border bg-card overflow-hidden">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
-              <span className="text-sm font-medium">{t('Kolejka zleceń produkcyjnych', 'Work Order Queue')}</span>
+              <div className="flex items-center gap-3">
+                <span className="text-sm font-medium">{t('Kolejka zleceń produkcyjnych', 'Work Order Queue')}</span>
+                {(schedule?.work_orders.length ?? 0) > 0 && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await mutateWorkOrder({ data: { action: 'delete', woId: '*' } })
+                      await refreshSchedule(params)
+                    }}
+                    className="text-xs text-muted-foreground hover:text-rose-500 cursor-pointer"
+                  >
+                    {t('Wyczyść kolejkę', 'Clear all')}
+                  </button>
+                )}
+              </div>
 
               <Dialog open={addOpen} onOpenChange={setAddOpen}>
                 <DialogTrigger asChild>

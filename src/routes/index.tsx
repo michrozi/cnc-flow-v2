@@ -4,60 +4,40 @@ import {
   AlertTriangle,
   Check,
   Download,
+  ExternalLink,
+  Eye,
+  EyeOff,
   FileSpreadsheet,
-  FileText,
   Plus,
   RotateCcw,
+  Trash2,
   Upload,
   X,
 } from 'lucide-react'
 import { Badge } from '#/components/ui/badge'
 import { Button } from '#/components/ui/button'
-import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '#/components/ui/dialog'
 import { Slider } from '#/components/ui/slider'
 import { Switch } from '#/components/ui/switch'
 import { useAppPrefs } from '#/lib/i18n'
 import { cn } from '#/lib/utils'
 import {
   analyzeIntakeFiles,
+  deleteCatalogPart,
+  deleteIntakeDocument,
+  getQuoteWorkspace,
   pushQuoteToProduction,
   savePartToCatalog,
+  saveShopConfig,
+  selectIntakeDocument,
+  updateDocumentSpec,
   type HistoricalMatch,
-  type QuoteAnalysisResponse,
+  type IntakeDocumentSummary,
+  type QuoteWorkspaceResponse,
 } from '#/server/engine'
 
 export const Route = createFileRoute('/')({
   component: QuoteCalculatorPage,
 })
-
-const SAMPLES = [
-  {
-    id: 'tube',
-    label: '4410-TUBE + XLSX',
-    pdfUrl: '/samples/DWG-4410-TUBE.pdf',
-    pdfName: 'DWG-4410-TUBE.pdf',
-    sheetUrl: '/samples/RFQ-4410-SPEC.xlsx',
-    sheetName: 'RFQ-4410-SPEC.xlsx',
-  },
-  {
-    id: 'frame',
-    label: '7820-FRAME',
-    pdfUrl: '/samples/DWG-7820-FRAME.pdf',
-    pdfName: 'DWG-7820-FRAME.pdf',
-  },
-  {
-    id: 'block',
-    label: '3090-BLOCK',
-    pdfUrl: '/samples/DWG-3090-BLOCK.pdf',
-    pdfName: 'DWG-3090-BLOCK.pdf',
-  },
-  {
-    id: 'shaft',
-    label: '9150-SHAFT',
-    pdfUrl: '/samples/DWG-9150-SHAFT.pdf',
-    pdfName: 'DWG-9150-SHAFT.pdf',
-  },
-] as const
 
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer)
@@ -90,8 +70,7 @@ function ParamControl({ label, unit, value, min, max, step = 1, disabled, onChan
             type="number"
             value={value}
             step={step}
-            min={min}
-            max={max * 3}
+            min={0}
             onChange={(e) => {
               const v = parseFloat(e.target.value)
               if (!Number.isNaN(v)) onChange(Math.max(0, v))
@@ -117,17 +96,27 @@ function QuoteCalculatorPage() {
   const navigate = useNavigate()
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  const [analysis, setAnalysis] = useState<QuoteAnalysisResponse | null>(null)
+  const [documents, setDocuments] = useState<IntakeDocumentSummary[]>([])
+  const [activeDoc, setActiveDoc] = useState<IntakeDocumentSummary | null>(null)
   const [matches, setMatches] = useState<HistoricalMatch[]>([])
-  const [activeSampleId, setActiveSampleId] = useState<string>('tube')
-  const [attachedSheetName, setAttachedSheetName] = useState<string | null>('RFQ-4410-SPEC.xlsx')
+  const [showPdfPreview, setShowPdfPreview] = useState<boolean>(true)
   const [busy, setBusy] = useState<boolean>(false)
   const [dragOver, setDragOver] = useState<boolean>(false)
 
+  // Editable Part Spec Inputs (100% configurable)
+  const [specPartNo, setSpecPartNo] = useState<string>('DWG-CUSTOM')
+  const [specCustomer, setSpecCustomer] = useState<string>('ACCT-100')
+  const [specMaterial, setSpecMaterial] = useState<string>('S355')
+  const [specDims, setSpecDims] = useState<string>('100x50x20 mm')
+  const [specMass, setSpecMass] = useState<number>(0.5)
+  const [specRa, setSpecRa] = useState<string>('Ra 3.2')
+
+  // Commercial & Rate Controls (100% configurable & persisted)
   const [currency, setCurrency] = useState<'PLN' | 'EUR'>('PLN')
-  const [fxRate] = useState<number>(4.32)
+  const [fxRate, setFxRate] = useState<number>(4.32)
   const [vatEnabled, setVatEnabled] = useState<boolean>(false)
-  const [freeIssue, setFreeIssue] = useState<boolean>(true)
+  const [vatPct, setVatPct] = useState<number>(23)
+  const [freeIssue, setFreeIssue] = useState<boolean>(false)
 
   const [setupRate, setSetupRate] = useState<number>(170)
   const [camRate, setCamRate] = useState<number>(190)
@@ -136,109 +125,89 @@ function QuoteCalculatorPage() {
 
   const [setupMin, setSetupMin] = useState<number>(45)
   const [progMin, setProgMin] = useState<number>(60)
-  const [latheMin, setLatheMin] = useState<number>(3.7)
-  const [millMin, setMillMin] = useState<number>(7.0)
-  const [materialPln, setMaterialPln] = useState<number>(13.73)
+  const [latheMin, setLatheMin] = useState<number>(0)
+  const [millMin, setMillMin] = useState<number>(8)
+  const [materialPln, setMaterialPln] = useState<number>(15)
   const [coopPln, setCoopPln] = useState<number>(0)
   const [scrapPct, setScrapPct] = useState<number>(3)
   const [marginPct, setMarginPct] = useState<number>(28)
 
-  const [tiers, setTiers] = useState<number[]>([1, 5, 10, 15, 20, 50, 100])
+  const [tiers, setTiers] = useState<number[]>([1, 5, 10, 20, 50, 100])
   const [selectedQty, setSelectedQty] = useState<number>(20)
   const [newTierInput, setNewTierInput] = useState<string>('')
 
   const [savedCatId, setSavedCatId] = useState<string | null>(null)
   const [pushedWoId, setPushedWoId] = useState<string | null>(null)
 
-  const applyParsedDefaults = useCallback((res: QuoteAnalysisResponse, sheetLabel: string | null) => {
-    setAnalysis(res)
-    setMatches(res.matches)
-    setAttachedSheetName(sheetLabel)
+  const applyWorkspace = useCallback((ws: QuoteWorkspaceResponse, applyShopRates = false) => {
+    setDocuments(ws.documents)
+    setActiveDoc(ws.activeDoc)
+    setMatches(ws.matches)
     setSavedCatId(null)
     setPushedWoId(null)
 
-    const d = res.parsed.defaults
-    setSetupMin(d.setup_min)
-    setProgMin(d.prog_min)
-    setLatheMin(d.lathe_min)
-    setMillMin(d.mill_min)
-    setMaterialPln(d.material_pln)
-    setFreeIssue(d.free_issue)
-    setCoopPln(d.coop_days > 0 ? Number(Math.max(12, res.parsed.mass_kg * 3.2).toFixed(1)) : 0)
-    const nextTiers = d.tiers.length > 0 ? d.tiers : [1, 5, 10, 25, 50, 100]
-    setTiers(nextTiers)
-    setSelectedQty(nextTiers.includes(20) ? 20 : nextTiers[Math.min(2, nextTiers.length - 1)])
+    if (applyShopRates) {
+      setSetupRate(ws.shopConfig.setupRate)
+      setCamRate(ws.shopConfig.camRate)
+      setLatheRate(ws.shopConfig.latheRate)
+      setMillRate(ws.shopConfig.millRate)
+      setFxRate(ws.shopConfig.fxRate)
+      setVatPct(ws.shopConfig.vatPct)
+      setScrapPct(ws.shopConfig.scrapPct)
+      setMarginPct(ws.shopConfig.marginPct)
+    }
+
+    if (ws.activeDoc) {
+      const p = ws.activeDoc.parsed
+      const d = p.defaults
+      setSpecPartNo(p.part_number)
+      setSpecCustomer(p.customer)
+      setSpecMaterial(p.material)
+      setSpecDims(p.dimensions)
+      setSpecMass(p.mass_kg)
+      setSpecRa(p.surface_ra)
+
+      setSetupMin(d.setup_min)
+      setProgMin(d.prog_min)
+      setLatheMin(d.lathe_min)
+      setMillMin(d.mill_min)
+      setMaterialPln(d.material_pln)
+      setFreeIssue(d.free_issue)
+      setCoopPln(d.coop_days > 0 ? Number(Math.max(12, p.mass_kg * 3.2).toFixed(1)) : 0)
+      const nextTiers = d.tiers.length > 0 ? d.tiers : [1, 5, 10, 25, 50, 100]
+      setTiers(nextTiers)
+      setSelectedQty(nextTiers.includes(20) ? 20 : nextTiers[Math.min(2, nextTiers.length - 1)])
+    }
   }, [])
 
-  const loadSample = useCallback(
-    async (sample: (typeof SAMPLES)[number]) => {
+  useEffect(() => {
+    void (async () => {
       setBusy(true)
-      setActiveSampleId(sample.id)
       try {
-        const pdfResp = await fetch(sample.pdfUrl)
-        const pdfB64 = arrayBufferToBase64(await pdfResp.arrayBuffer())
-        let sheetB64: string | undefined
-        if ('sheetUrl' in sample && sample.sheetUrl) {
-          const shResp = await fetch(sample.sheetUrl)
-          sheetB64 = arrayBufferToBase64(await shResp.arrayBuffer())
-        }
-        const res = await analyzeIntakeFiles({
-          data: {
-            fileName: sample.pdfName,
-            pdfBase64: pdfB64,
-            sheetName: 'sheetName' in sample ? sample.sheetName : undefined,
-            sheetBase64: sheetB64,
-          },
-        })
-        applyParsedDefaults(res, 'sheetName' in sample && sample.sheetName ? sample.sheetName : null)
+        const ws = await getQuoteWorkspace()
+        applyWorkspace(ws, true)
       } finally {
         setBusy(false)
       }
-    },
-    [applyParsedDefaults],
-  )
+    })()
+  }, [applyWorkspace])
 
-  useEffect(() => {
-    void loadSample(SAMPLES[0])
-  }, [loadSample])
+  const persistRates = useCallback((patch: Record<string, number>) => {
+    void saveShopConfig({ data: patch })
+  }, [])
 
   const handleFilesUpload = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return
     const arr = Array.from(fileList)
-    const pdfFile = arr.find((f) => f.name.toLowerCase().endsWith('.pdf'))
+    const pdfFile = arr.find((f) => f.name.toLowerCase().endsWith('.pdf')) ?? arr[0]
     const sheetFile = arr.find((f) => /\.(xlsx|csv)$/i.test(f.name))
-
-    if (!pdfFile && sheetFile && analysis) {
-      setBusy(true)
-      try {
-        const currentSample = SAMPLES.find((s) => s.id === activeSampleId)
-        if (currentSample) {
-          const pdfResp = await fetch(currentSample.pdfUrl)
-          const pdfB64 = arrayBufferToBase64(await pdfResp.arrayBuffer())
-          const shB64 = arrayBufferToBase64(await sheetFile.arrayBuffer())
-          const res = await analyzeIntakeFiles({
-            data: {
-              fileName: currentSample.pdfName,
-              pdfBase64: pdfB64,
-              sheetName: sheetFile.name,
-              sheetBase64: shB64,
-            },
-          })
-          applyParsedDefaults(res, sheetFile.name)
-        }
-      } finally {
-        setBusy(false)
-      }
-      return
-    }
 
     if (!pdfFile) return
     setBusy(true)
-    setActiveSampleId('custom')
     try {
       const pdfB64 = arrayBufferToBase64(await pdfFile.arrayBuffer())
       const sheetB64 = sheetFile ? arrayBufferToBase64(await sheetFile.arrayBuffer()) : undefined
-      const res = await analyzeIntakeFiles({
+      const ws = await analyzeIntakeFiles({
         data: {
           fileName: pdfFile.name,
           pdfBase64: pdfB64,
@@ -246,15 +215,35 @@ function QuoteCalculatorPage() {
           sheetBase64: sheetB64,
         },
       })
-      applyParsedDefaults(res, sheetFile?.name ?? null)
+      applyWorkspace(ws, false)
+      setShowPdfPreview(true)
     } finally {
       setBusy(false)
+      if (fileInputRef.current) fileInputRef.current.value = ''
     }
+  }
+
+  const handleCommitSpecEdits = async () => {
+    if (!activeDoc) return
+    const ws = await updateDocumentSpec({
+      data: {
+        docId: activeDoc.id,
+        partNumber: specPartNo,
+        customer: specCustomer,
+        material: specMaterial,
+        dimensions: specDims,
+        massKg: specMass,
+        surfaceRa: specRa,
+      },
+    })
+    setDocuments(ws.documents)
+    if (ws.activeDoc) setActiveDoc(ws.activeDoc)
   }
 
   const fmtMoney = useCallback(
     (plnVal: number) => {
-      const converted = currency === 'EUR' ? plnVal / fxRate : plnVal
+      const safeFx = Math.max(0.01, fxRate)
+      const converted = currency === 'EUR' ? plnVal / safeFx : plnVal
       return converted.toLocaleString('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
     },
     [currency, fxRate],
@@ -264,7 +253,8 @@ function QuoteCalculatorPage() {
     const oneTimePln = (setupMin / 60) * setupRate + (progMin / 60) * camRate
     const machPerPcPln = (latheMin / 60) * latheRate + (millMin / 60) * millRate
     const matAndCoopPln = (freeIssue ? 0 : materialPln) + coopPln
-    const marginDivisor = Math.max(0.15, 1 - marginPct / 100)
+    const marginDivisor = Math.max(0.05, 1 - Math.min(95, marginPct) / 100)
+    const vatMult = vatEnabled ? 1 + Math.max(0, vatPct) / 100 : 1
 
     return tiers.map((qty) => {
       const q = Math.max(1, qty)
@@ -272,7 +262,7 @@ function QuoteCalculatorPage() {
       const scrapMultiplier = 1 + scrapPct / 100
       const baseCostPln = (amortSetupPln + machPerPcPln + matAndCoopPln) * scrapMultiplier
       const unitNetPln = baseCostPln / marginDivisor
-      const unitGrossPln = unitNetPln * (vatEnabled ? 1.23 : 1)
+      const unitGrossPln = unitNetPln * vatMult
       const totalNetPln = unitNetPln * q
       return {
         qty: q,
@@ -299,6 +289,7 @@ function QuoteCalculatorPage() {
     scrapPct,
     marginPct,
     vatEnabled,
+    vatPct,
     tiers,
   ])
 
@@ -308,23 +299,23 @@ function QuoteCalculatorPage() {
   )
 
   const handleSaveCatalog = async () => {
-    if (!analysis || !selectedRow) return
+    if (!selectedRow) return
     setBusy(true)
     try {
       const res = await savePartToCatalog({
         data: {
-          partNumber: analysis.parsed.part_number,
-          customer: analysis.parsed.customer,
-          material: analysis.parsed.material,
-          category: analysis.parsed.category,
-          dimensions: analysis.parsed.dimensions,
-          massKg: analysis.parsed.mass_kg,
+          partNumber: specPartNo,
+          customer: specCustomer,
+          material: specMaterial,
+          category: activeDoc?.parsed.category ?? 'custom',
+          dimensions: specDims,
+          massKg: specMass,
           setupMin,
           progMin,
           latheMin,
           millMin,
           unitPricePln: selectedRow.unitNetPln,
-          vec: analysis.parsed.vec,
+          vec: activeDoc?.parsed.vec ?? [0, 0, 1, 0, 0.5, 0.5, 0.7, 0.5],
         },
       })
       setMatches(res.matches)
@@ -335,22 +326,22 @@ function QuoteCalculatorPage() {
   }
 
   const handlePushToProduction = async () => {
-    if (!analysis) return
     setBusy(true)
     try {
       const machineType: 'lathe' | 'mill' = latheMin > millMin ? 'lathe' : 'mill'
       const cycleMin = Number(Math.max(0.5, latheMin + millMin).toFixed(1))
       const res = await pushQuoteToProduction({
         data: {
-          partNumber: analysis.parsed.part_number,
-          customer: analysis.parsed.customer,
-          material: analysis.parsed.material,
+          partNumber: specPartNo,
+          customer: specCustomer,
+          material: specMaterial,
           machineType,
           qty: selectedQty,
           setupMin,
           cycleMin,
-          steelLeadDays: analysis.parsed.defaults.steel_lead_days,
-          coopDays: coopPln > 0 ? Math.max(3, analysis.parsed.defaults.coop_days) : 0,
+          steelLeadDays: activeDoc?.parsed.defaults.steel_lead_days ?? 5,
+          coopDays: coopPln > 0 ? 5 : 0,
+          unitPricePln: selectedRow?.unitNetPln,
         },
       })
       setPushedWoId(res.woId)
@@ -360,9 +351,10 @@ function QuoteCalculatorPage() {
   }
 
   const handleExportCsv = () => {
-    if (!analysis) return
+    const safeFx = Math.max(0.01, fxRate)
     const headers = [
       'Part',
+      'Customer',
       'Material',
       'Qty',
       `Setup+CAM (${currency})`,
@@ -373,56 +365,51 @@ function QuoteCalculatorPage() {
     ]
     const lines = matrixRows.map((r) =>
       [
-        analysis.parsed.part_number,
-        analysis.parsed.material,
+        specPartNo,
+        specCustomer,
+        specMaterial,
         r.qty,
-        (currency === 'EUR' ? r.amortSetupPln / fxRate : r.amortSetupPln).toFixed(2),
-        (currency === 'EUR' ? r.machPerPcPln / fxRate : r.machPerPcPln).toFixed(2),
-        (currency === 'EUR' ? r.matAndCoopPln / fxRate : r.matAndCoopPln).toFixed(2),
-        (currency === 'EUR' ? r.unitNetPln / fxRate : r.unitNetPln).toFixed(2),
-        (currency === 'EUR' ? r.totalNetPln / fxRate : r.totalNetPln).toFixed(2),
+        (currency === 'EUR' ? r.amortSetupPln / safeFx : r.amortSetupPln).toFixed(2),
+        (currency === 'EUR' ? r.machPerPcPln / safeFx : r.machPerPcPln).toFixed(2),
+        (currency === 'EUR' ? r.matAndCoopPln / safeFx : r.matAndCoopPln).toFixed(2),
+        (currency === 'EUR' ? r.unitNetPln / safeFx : r.unitNetPln).toFixed(2),
+        (currency === 'EUR' ? r.totalNetPln / safeFx : r.totalNetPln).toFixed(2),
       ].join(','),
     )
     const blob = new Blob([[headers.join(','), ...lines].join('\n')], { type: 'text/csv;charset=utf-8;' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `QUOTE_${analysis.parsed.part_number}.csv`
+    a.download = `QUOTE_${specPartNo}.csv`
     a.click()
     URL.revokeObjectURL(url)
   }
 
-  const parsed = analysis?.parsed
+  const parsed = activeDoc?.parsed
+  const hasSamples = documents.some((d) => d.is_sample === 1)
 
   return (
     <div className="mx-auto max-w-[1380px] space-y-5">
-      {/* Quiet Top Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3.5">
         <div className="flex items-baseline gap-3">
           <h1 className="text-base font-semibold tracking-tight">{t('Kalkulacja detalu', 'Part Quoting')}</h1>
-          {parsed && (
-            <span className="font-mono text-xs text-muted-foreground">
-              {parsed.part_number} · {parsed.material} · {parsed.mass_kg} kg
-            </span>
-          )}
+          <span className="font-mono text-xs text-muted-foreground">
+            {specPartNo} · {specMaterial} · {specMass} kg
+          </span>
         </div>
 
         <div className="flex items-center gap-2">
-          {busy && <Badge variant="warning">{t('Przeliczanie...', 'Calculating...')}</Badge>}
-          {analysis && (
-            <Dialog>
-              <DialogTrigger asChild>
-                <Button variant="ghost" size="sm" className="h-7 text-xs text-muted-foreground">
-                  {t('Dane odczytu', 'Parser Log')}
-                </Button>
-              </DialogTrigger>
-              <DialogContent className="max-h-[80vh] overflow-y-auto space-y-3">
-                <DialogTitle className="text-sm font-medium">{t('Dane z rysunku PDF / XLSX', 'Extracted Drawing Data')}</DialogTitle>
-                <pre className="rounded-md border border-border bg-background p-3 font-mono text-xs overflow-x-auto leading-relaxed">
-                  {JSON.stringify(analysis.parsed, null, 2)}
-                </pre>
-              </DialogContent>
-            </Dialog>
+          {busy && <Badge variant="warning">{t('Zapisywanie...', 'Processing...')}</Badge>}
+          {activeDoc && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-7 text-xs"
+              onClick={() => setShowPdfPreview((v) => !v)}
+            >
+              {showPdfPreview ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+              <span>{showPdfPreview ? t('Ukryj podgląd PDF', 'Hide PDF') : t('Pokaż podgląd PDF', 'Show PDF')}</span>
+            </Button>
           )}
         </div>
       </div>
@@ -430,16 +417,35 @@ function QuoteCalculatorPage() {
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* LEFT COLUMN */}
         <div className="space-y-4 lg:col-span-5">
-          {/* File Dropzone + Sample Drawings */}
+          {/* File Upload + Saved Documents List (with Delete on every item!) */}
           <div className="rounded-lg border border-border bg-card p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-sm font-medium">{t('Dokumentacja techniczna', 'Technical Drawing')}</span>
-              {attachedSheetName && (
-                <Badge variant="outline" className="font-mono text-[11px] gap-1">
-                  <FileSpreadsheet className="h-3 w-3 text-emerald-500" />
-                  {attachedSheetName}
-                </Badge>
-              )}
+              <span className="text-sm font-medium">{t('Rysunki PDF i zapytania', 'Uploaded Drawings')}</span>
+              <div className="flex items-center gap-1.5">
+                {activeDoc?.sheet_name && (
+                  <Badge variant="outline" className="font-mono text-[11px] gap-1">
+                    <FileSpreadsheet className="h-3 w-3 text-emerald-500" />
+                    {activeDoc.sheet_name}
+                  </Badge>
+                )}
+                {hasSamples && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setBusy(true)
+                      try {
+                        const ws = await deleteIntakeDocument({ data: { docId: 'SAMPLES' } })
+                        applyWorkspace(ws, false)
+                      } finally {
+                        setBusy(false)
+                      }
+                    }}
+                    className="text-[11px] text-muted-foreground hover:text-rose-500 transition-colors cursor-pointer"
+                  >
+                    {t('Usuń przykłady', 'Delete samples')}
+                  </button>
+                )}
+              </div>
             </div>
 
             <div
@@ -463,13 +469,15 @@ function QuoteCalculatorPage() {
                 <Upload className="h-4 w-4 text-muted-foreground shrink-0" />
                 <div className="truncate">
                   <div className="text-xs font-medium truncate">
-                    {parsed ? parsed.filename : t('Upuść rysunek PDF lub arkusz zapytania', 'Drop drawing PDF or RFQ sheet')}
+                    {t('Wgraj własny rysunek PDF (+ opcjonalny XLSX/CSV)', 'Upload your PDF drawing (+ optional XLSX/CSV)')}
                   </div>
-                  <div className="text-[11px] text-muted-foreground">PDF, XLSX, CSV</div>
+                  <div className="text-[11px] text-muted-foreground">
+                    {t('Zapisuje się automatycznie w bazie z podglądem PDF', 'Automatically saved to database with live PDF preview')}
+                  </div>
                 </div>
               </div>
               <Button variant="secondary" size="sm" type="button" className="shrink-0">
-                {t('Wybierz plik', 'Browse')}
+                {t('Wgraj PDF', 'Upload')}
               </Button>
               <input
                 ref={fileInputRef}
@@ -481,109 +489,207 @@ function QuoteCalculatorPage() {
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5">
-              {SAMPLES.map((s) => {
-                const active = activeSampleId === s.id
-                return (
-                  <div key={s.id} className="inline-flex items-center rounded-md border border-border overflow-hidden">
-                    <button
-                      type="button"
-                      onClick={() => void loadSample(s)}
+            {documents.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {documents.map((doc) => {
+                  const isAct = activeDoc?.id === doc.id
+                  return (
+                    <div
+                      key={doc.id}
                       className={cn(
-                        'px-2.5 py-1 font-mono text-[11px] transition-colors cursor-pointer',
-                        active
-                          ? 'bg-primary text-primary-foreground font-medium'
-                          : 'bg-background text-muted-foreground hover:text-foreground',
+                        'inline-flex items-center rounded-md border overflow-hidden',
+                        isAct ? 'border-primary' : 'border-border',
                       )}
                     >
-                      {s.label}
-                    </button>
-                    <a
-                      href={s.pdfUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      title={t('Otwórz PDF', 'Open PDF')}
-                      className="border-l border-border bg-background px-1.5 py-1 text-muted-foreground hover:text-foreground"
-                    >
-                      <FileText className="h-3 w-3" />
-                    </a>
-                  </div>
-                )
-              })}
-            </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setBusy(true)
+                          try {
+                            const ws = await selectIntakeDocument({ data: { docId: doc.id } })
+                            applyWorkspace(ws, false)
+                          } finally {
+                            setBusy(false)
+                          }
+                        }}
+                        className={cn(
+                          'px-2.5 py-1 font-mono text-[11px] transition-colors cursor-pointer',
+                          isAct
+                            ? 'bg-primary text-primary-foreground font-medium'
+                            : 'bg-background text-muted-foreground hover:text-foreground',
+                        )}
+                      >
+                        {doc.label}
+                      </button>
+                      <a
+                        href={doc.pdf_view_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        title={t('Otwórz pełny PDF', 'Open PDF in new tab')}
+                        className="border-l border-border bg-background px-1.5 py-1 text-muted-foreground hover:text-foreground"
+                      >
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                      <button
+                        type="button"
+                        title={t('Usuń rysunek', 'Delete drawing')}
+                        onClick={async () => {
+                          setBusy(true)
+                          try {
+                            const ws = await deleteIntakeDocument({ data: { docId: doc.id } })
+                            applyWorkspace(ws, false)
+                          } finally {
+                            setBusy(false)
+                          }
+                        }}
+                        className="border-l border-border bg-background px-1.5 py-1 text-muted-foreground hover:text-rose-500 cursor-pointer"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
           </div>
 
-          {/* Extracted Specification */}
-          {parsed && (
-            <div className="rounded-lg border border-border bg-card p-4 space-y-3">
-              <span className="text-sm font-medium block">{t('Specyfikacja detalu', 'Part Specification')}</span>
-
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                <div className="rounded-md border border-border bg-background px-2.5 py-2">
-                  <div className="text-[11px] text-muted-foreground">{t('Nr rysunku', 'Drawing No.')}</div>
-                  <div className="font-mono text-xs font-medium truncate">{parsed.part_number}</div>
-                </div>
-                <div className="rounded-md border border-border bg-background px-2.5 py-2">
-                  <div className="text-[11px] text-muted-foreground">{t('Klient', 'Account')}</div>
-                  <div className="font-mono text-xs font-medium truncate">{parsed.customer}</div>
-                </div>
-                <div className="rounded-md border border-border bg-background px-2.5 py-2">
-                  <div className="text-[11px] text-muted-foreground">{t('Gatunek materiału', 'Material')}</div>
-                  <div className="font-mono text-xs font-medium">{parsed.material}</div>
-                </div>
-                <div className="rounded-md border border-border bg-background px-2.5 py-2 col-span-2">
-                  <div className="text-[11px] text-muted-foreground">{t('Wymiary / Złożenie', 'Dimensions')}</div>
-                  <div className="font-mono text-xs font-medium truncate">{parsed.dimensions}</div>
-                </div>
-                <div className="rounded-md border border-border bg-background px-2.5 py-2">
-                  <div className="text-[11px] text-muted-foreground">{t('Masa / Powierzchnia', 'Mass / Finish')}</div>
-                  <div className="font-mono text-xs font-medium">
-                    {parsed.mass_kg} kg · {parsed.surface_ra}
-                  </div>
-                </div>
+          {/* LIVE INLINE VISUAL PDF VIEWER */}
+          {activeDoc && showPdfPreview && (
+            <div className="rounded-lg border border-border bg-card overflow-hidden">
+              <div className="flex items-center justify-between border-b border-border px-3.5 py-2 text-xs">
+                <span className="font-medium truncate">{activeDoc.pdf_name}</span>
+                <a
+                  href={activeDoc.pdf_view_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
+                >
+                  <span>{t('Pełny ekran', 'Full view')}</span>
+                  <ExternalLink className="h-3 w-3" />
+                </a>
               </div>
-
-              {(parsed.discrepancies.length > 0 || parsed.warnings.length > 0) && (
-                <div className="space-y-1.5 pt-1">
-                  {parsed.discrepancies.map((d) => (
-                    <div
-                      key={d.field}
-                      className="flex items-center justify-between gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs"
-                    >
-                      <div className="flex items-center gap-1.5 font-medium text-amber-600 dark:text-amber-400">
-                        <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                        <span>{d.field}</span>
-                      </div>
-                      <span className="font-mono text-[11px] text-amber-700 dark:text-amber-300">
-                        PDF: {d.pdf_value} / XLSX: {d.rfq_value}
-                      </span>
-                    </div>
-                  ))}
-                  {parsed.warnings
-                    .filter((w) => !w.startsWith('Spec conflict'))
-                    .map((w) => (
-                      <div
-                        key={w}
-                        className="flex items-center gap-2 rounded-md border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-xs text-rose-600 dark:text-rose-400"
-                      >
-                        <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                        <span>{w}</span>
-                      </div>
-                    ))}
-                </div>
-              )}
+              <iframe
+                key={activeDoc.pdf_view_url}
+                src={activeDoc.pdf_view_url}
+                title={activeDoc.pdf_name}
+                className="w-full h-[270px] bg-zinc-900"
+              />
             </div>
           )}
 
-          {/* Similar Historical Parts */}
+          {/* 100% Editable Part Specification */}
+          <div className="rounded-lg border border-border bg-card p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-medium">{t('Specyfikacja detalu (edytowalna)', 'Part Specification (Editable)')}</span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              <label className="rounded-md border border-border bg-background px-2.5 py-1.5">
+                <span className="text-[11px] text-muted-foreground block">{t('Nr rysunku', 'Drawing No.')}</span>
+                <input
+                  value={specPartNo}
+                  onChange={(e) => setSpecPartNo(e.target.value)}
+                  onBlur={() => void handleCommitSpecEdits()}
+                  className="w-full bg-transparent font-mono text-xs font-medium focus:outline-none"
+                />
+              </label>
+
+              <label className="rounded-md border border-border bg-background px-2.5 py-1.5">
+                <span className="text-[11px] text-muted-foreground block">{t('Klient', 'Customer')}</span>
+                <input
+                  value={specCustomer}
+                  onChange={(e) => setSpecCustomer(e.target.value)}
+                  onBlur={() => void handleCommitSpecEdits()}
+                  className="w-full bg-transparent font-mono text-xs font-medium focus:outline-none"
+                />
+              </label>
+
+              <label className="rounded-md border border-border bg-background px-2.5 py-1.5">
+                <span className="text-[11px] text-muted-foreground block">{t('Materiał', 'Material')}</span>
+                <input
+                  value={specMaterial}
+                  onChange={(e) => setSpecMaterial(e.target.value)}
+                  onBlur={() => void handleCommitSpecEdits()}
+                  className="w-full bg-transparent font-mono text-xs font-medium focus:outline-none"
+                />
+              </label>
+
+              <label className="rounded-md border border-border bg-background px-2.5 py-1.5 col-span-2">
+                <span className="text-[11px] text-muted-foreground block">{t('Wymiary / Złożenie', 'Dimensions')}</span>
+                <input
+                  value={specDims}
+                  onChange={(e) => setSpecDims(e.target.value)}
+                  onBlur={() => void handleCommitSpecEdits()}
+                  className="w-full bg-transparent font-mono text-xs font-medium focus:outline-none"
+                />
+              </label>
+
+              <label className="rounded-md border border-border bg-background px-2.5 py-1.5">
+                <span className="text-[11px] text-muted-foreground block">{t('Masa (kg)', 'Mass (kg)')}</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  min={0.001}
+                  value={specMass}
+                  onChange={(e) => setSpecMass(parseFloat(e.target.value) || 0)}
+                  onBlur={() => void handleCommitSpecEdits()}
+                  className="w-full bg-transparent font-mono text-xs font-medium focus:outline-none"
+                />
+              </label>
+            </div>
+
+            {parsed && (parsed.discrepancies.length > 0 || parsed.warnings.length > 0) && (
+              <div className="space-y-1.5 pt-1">
+                {parsed.discrepancies.map((d) => (
+                  <div
+                    key={d.field}
+                    className="flex items-center justify-between gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs"
+                  >
+                    <div className="flex items-center gap-1.5 font-medium text-amber-600 dark:text-amber-400">
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                      <span>{d.field}</span>
+                    </div>
+                    <span className="font-mono text-[11px] text-amber-700 dark:text-amber-300">
+                      PDF: {d.pdf_value} / XLSX: {d.rfq_value}
+                    </span>
+                  </div>
+                ))}
+                {parsed.warnings.map((w) => (
+                  <div
+                    key={w}
+                    className="flex items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-600 dark:text-amber-400"
+                  >
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                    <span>{w}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Similar Past Parts Catalog (with Save + Delete on every item!) */}
           <div className="rounded-lg border border-border bg-card overflow-hidden">
             <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
-              <span className="text-sm font-medium">{t('Podobne realizacje z bazy', 'Similar Past Parts')}</span>
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-medium">{t('Podobne realizacje z bazy', 'Catalog Parts')}</span>
+                {matches.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const res = await deleteCatalogPart({ data: { id: '*' } })
+                      setMatches(res.matches)
+                    }}
+                    className="text-[11px] text-muted-foreground hover:text-rose-500 cursor-pointer"
+                  >
+                    {t('Wyczyść', 'Clear')}
+                  </button>
+                )}
+              </div>
               <Button
                 variant={savedCatId ? 'secondary' : 'outline'}
                 size="sm"
                 onClick={() => void handleSaveCatalog()}
-                disabled={busy || !parsed}
+                disabled={busy}
                 className="h-7 px-2.5 text-xs"
               >
                 {savedCatId ? (
@@ -594,68 +700,89 @@ function QuoteCalculatorPage() {
                 ) : (
                   <>
                     <Plus className="h-3 w-3" />
-                    <span>{t('Zapisz do bazy', 'Save to Catalog')}</span>
+                    <span>{t('Zapisz detal', 'Save to Catalog')}</span>
                   </>
                 )}
               </Button>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b border-border bg-background/50 text-[11px] text-muted-foreground">
-                  <tr>
-                    <th className="px-3.5 py-2 font-medium">{t('Detal', 'Part')}</th>
-                    <th className="px-2.5 py-2 font-medium">{t('Materiał', 'Material')}</th>
-                    <th className="px-2.5 py-2 text-right font-medium">{t('Cykl', 'Cycle')}</th>
-                    <th className="px-2.5 py-2 text-right font-medium">{t('Zgodność', 'Match')}</th>
-                    <th className="px-3 py-2 text-right" />
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {matches.map((m) => (
-                    <tr key={m.id} className="hover:bg-secondary/40 transition-colors">
-                      <td className="px-3.5 py-2">
-                        <div className="font-mono font-medium">{m.part_number}</div>
-                        <div className="text-[11px] text-muted-foreground">{m.dimensions}</div>
-                      </td>
-                      <td className="px-2.5 py-2 font-mono">{m.material}</td>
-                      <td className="px-2.5 py-2 text-right font-mono tabular-nums">
-                        {(m.lathe_min + m.mill_min).toFixed(1)} min
-                      </td>
-                      <td className="px-2.5 py-2 text-right">
-                        <Badge
-                          variant={m.similarity_pct >= 92 ? 'success' : 'outline'}
-                          className="font-mono tabular-nums"
-                        >
-                          {m.similarity_pct.toFixed(0)}%
-                        </Badge>
-                      </td>
-                      <td className="px-3 py-2 text-right">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="h-6 px-2 text-xs"
-                          onClick={() => {
-                            setSetupMin(m.setup_min)
-                            setProgMin(m.prog_min)
-                            setLatheMin(m.lathe_min)
-                            setMillMin(m.mill_min)
-                          }}
-                        >
-                          {t('Wczytaj czasy', 'Apply')}
-                        </Button>
-                      </td>
+            {matches.length === 0 ? (
+              <div className="p-4 text-center text-xs text-muted-foreground">
+                {t('Baza części jest pusta — kliknij „Zapisz detal”, aby dodać własną pozycję.', 'Catalog empty — click "Save to Catalog" to add your own parts.')}
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-border bg-background/50 text-[11px] text-muted-foreground">
+                    <tr>
+                      <th className="px-3.5 py-2 font-medium">{t('Detal', 'Part')}</th>
+                      <th className="px-2 py-2 font-medium">{t('Mat.', 'Mat.')}</th>
+                      <th className="px-2 py-2 text-right font-medium">{t('Cykl', 'Cycle')}</th>
+                      <th className="px-2 py-2 text-right font-medium">{t('Zgodność', 'Match')}</th>
+                      <th className="px-2.5 py-2 text-right" />
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {matches.map((m) => (
+                      <tr key={m.id} className="hover:bg-secondary/40 transition-colors">
+                        <td className="px-3.5 py-2">
+                          <div className="font-mono font-medium">{m.part_number}</div>
+                          <div className="text-[11px] text-muted-foreground">{m.dimensions}</div>
+                        </td>
+                        <td className="px-2 py-2 font-mono">{m.material}</td>
+                        <td className="px-2 py-2 text-right font-mono tabular-nums">
+                          {(m.lathe_min + m.mill_min).toFixed(1)}m
+                        </td>
+                        <td className="px-2 py-2 text-right">
+                          <Badge
+                            variant={m.similarity_pct >= 92 ? 'success' : 'outline'}
+                            className="font-mono tabular-nums"
+                          >
+                            {m.similarity_pct.toFixed(0)}%
+                          </Badge>
+                        </td>
+                        <td className="px-2.5 py-2 text-right">
+                          <div className="inline-flex items-center gap-1">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-6 px-2 text-xs"
+                              onClick={() => {
+                                setSetupMin(m.setup_min)
+                                setProgMin(m.prog_min)
+                                setLatheMin(m.lathe_min)
+                                setMillMin(m.mill_min)
+                              }}
+                            >
+                              {t('Użyj', 'Apply')}
+                            </Button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const res = await deleteCatalogPart({
+                                  data: { id: m.id, vec: activeDoc?.parsed.vec },
+                                })
+                                setMatches(res.matches)
+                              }}
+                              className="p-1 text-muted-foreground hover:text-rose-500 cursor-pointer"
+                              title={t('Usuń z bazy', 'Delete part')}
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
 
         {/* RIGHT COLUMN */}
         <div className="space-y-4 lg:col-span-7">
-          {/* Adjustable Rates & Times */}
+          {/* Adjustable Rates, FX, VAT & Times */}
           <div className="rounded-lg border border-border bg-card p-4 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
               <span className="text-sm font-medium">{t('Stawki i czasy technologiczne', 'Rates & Machining Times')}</span>
@@ -663,37 +790,75 @@ function QuoteCalculatorPage() {
               <div className="flex flex-wrap items-center gap-3">
                 <label className="flex items-center gap-1.5 text-xs cursor-pointer">
                   <Switch checked={freeIssue} onCheckedChange={setFreeIssue} />
-                  <span>{t('Materiał powierzony', 'Customer Material')}</span>
+                  <span>{t('Mat. powierzony', 'Customer Mat.')}</span>
                 </label>
 
-                <label className="flex items-center gap-1.5 text-xs cursor-pointer">
+                <div className="flex items-center gap-1.5 text-xs">
                   <Switch checked={vatEnabled} onCheckedChange={setVatEnabled} />
-                  <span>VAT 23%</span>
-                </label>
+                  <span>VAT</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={50}
+                    value={vatPct}
+                    onChange={(e) => {
+                      const v = parseFloat(e.target.value) || 0
+                      setVatPct(v)
+                      persistRates({ vatPct: v })
+                    }}
+                    className="w-11 rounded border border-border bg-background px-1 py-0.5 text-right font-mono text-xs"
+                  />
+                  <span className="text-muted-foreground">%</span>
+                </div>
 
-                <div className="inline-flex rounded-md border border-border bg-background p-0.5 font-mono text-xs">
-                  {(['PLN', 'EUR'] as const).map((cur) => (
-                    <button
-                      key={cur}
-                      type="button"
-                      onClick={() => setCurrency(cur)}
-                      className={cn(
-                        'rounded px-2 py-0.5 text-[11px] cursor-pointer',
-                        currency === cur ? 'bg-primary text-primary-foreground font-medium' : 'text-muted-foreground',
-                      )}
-                    >
-                      {cur}
-                    </button>
-                  ))}
+                <div className="flex items-center gap-1.5">
+                  <div className="inline-flex rounded-md border border-border bg-background p-0.5 font-mono text-xs">
+                    {(['PLN', 'EUR'] as const).map((cur) => (
+                      <button
+                        key={cur}
+                        type="button"
+                        onClick={() => setCurrency(cur)}
+                        className={cn(
+                          'rounded px-2 py-0.5 text-[11px] cursor-pointer',
+                          currency === cur ? 'bg-primary text-primary-foreground font-medium' : 'text-muted-foreground',
+                        )}
+                      >
+                        {cur}
+                      </button>
+                    ))}
+                  </div>
+                  {currency === 'EUR' && (
+                    <input
+                      type="number"
+                      step="0.01"
+                      min={0.1}
+                      value={fxRate}
+                      title="EUR/PLN FX Rate"
+                      onChange={(e) => {
+                        const v = parseFloat(e.target.value) || 4.32
+                        setFxRate(v)
+                        persistRates({ fxRate: v })
+                      }}
+                      className="w-14 rounded border border-border bg-background px-1.5 py-0.5 text-right font-mono text-xs"
+                    />
+                  )}
                 </div>
 
                 <Button
                   variant="ghost"
                   size="sm"
                   className="h-7 px-2"
-                  title={t('Przywróć domyślne', 'Reset defaults')}
+                  title={t('Przywróć z rysunku', 'Reset from drawing')}
                   onClick={() => {
-                    if (analysis) applyParsedDefaults(analysis, attachedSheetName)
+                    if (activeDoc) {
+                      const d = activeDoc.parsed.defaults
+                      setSetupMin(d.setup_min)
+                      setProgMin(d.prog_min)
+                      setLatheMin(d.lathe_min)
+                      setMillMin(d.mill_min)
+                      setMaterialPln(d.material_pln)
+                      setFreeIssue(d.free_issue)
+                    }
                   }}
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
@@ -706,44 +871,56 @@ function QuoteCalculatorPage() {
                 label={t('Stawka uzbrojenia', 'Setup Rate')}
                 unit="PLN/h"
                 value={setupRate}
-                min={80}
-                max={350}
+                min={50}
+                max={450}
                 step={5}
-                onChange={setSetupRate}
+                onChange={(v) => {
+                  setSetupRate(v)
+                  persistRates({ setupRate: v })
+                }}
               />
               <ParamControl
                 label={t('Stawka CAM', 'CAM Rate')}
                 unit="PLN/h"
                 value={camRate}
-                min={80}
-                max={400}
+                min={50}
+                max={500}
                 step={5}
-                onChange={setCamRate}
+                onChange={(v) => {
+                  setCamRate(v)
+                  persistRates({ camRate: v })
+                }}
               />
               <ParamControl
                 label={t('Tokarka CNC', 'CNC Lathe Rate')}
                 unit="PLN/h"
                 value={latheRate}
-                min={100}
-                max={420}
+                min={50}
+                max={500}
                 step={5}
-                onChange={setLatheRate}
+                onChange={(v) => {
+                  setLatheRate(v)
+                  persistRates({ latheRate: v })
+                }}
               />
               <ParamControl
                 label={t('Frezarka CNC', 'CNC Mill Rate')}
                 unit="PLN/h"
                 value={millRate}
-                min={120}
-                max={500}
+                min={50}
+                max={600}
                 step={5}
-                onChange={setMillRate}
+                onChange={(v) => {
+                  setMillRate(v)
+                  persistRates({ millRate: v })
+                }}
               />
               <ParamControl
                 label={t('Czas uzbrojenia', 'Setup Time')}
                 unit="min"
                 value={setupMin}
                 min={0}
-                max={240}
+                max={300}
                 step={5}
                 onChange={setSetupMin}
               />
@@ -752,7 +929,7 @@ function QuoteCalculatorPage() {
                 unit="min"
                 value={progMin}
                 min={0}
-                max={300}
+                max={360}
                 step={5}
                 onChange={setProgMin}
               />
@@ -761,7 +938,7 @@ function QuoteCalculatorPage() {
                 unit="min"
                 value={latheMin}
                 min={0}
-                max={90}
+                max={120}
                 step={0.1}
                 onChange={setLatheMin}
               />
@@ -770,7 +947,7 @@ function QuoteCalculatorPage() {
                 unit="min"
                 value={millMin}
                 min={0}
-                max={150}
+                max={180}
                 step={0.1}
                 onChange={setMillMin}
               />
@@ -779,7 +956,7 @@ function QuoteCalculatorPage() {
                 unit="PLN"
                 value={materialPln}
                 min={0}
-                max={1200}
+                max={1500}
                 step={0.5}
                 disabled={freeIssue}
                 onChange={setMaterialPln}
@@ -789,7 +966,7 @@ function QuoteCalculatorPage() {
                 unit="PLN"
                 value={coopPln}
                 min={0}
-                max={400}
+                max={600}
                 step={1}
                 onChange={setCoopPln}
               />
@@ -798,18 +975,24 @@ function QuoteCalculatorPage() {
                 unit="%"
                 value={scrapPct}
                 min={0}
-                max={25}
+                max={35}
                 step={0.5}
-                onChange={setScrapPct}
+                onChange={(v) => {
+                  setScrapPct(v)
+                  persistRates({ scrapPct: v })
+                }}
               />
               <ParamControl
                 label={t('Marża', 'Margin')}
                 unit="%"
                 value={marginPct}
                 min={0}
-                max={65}
+                max={75}
                 step={1}
-                onChange={setMarginPct}
+                onChange={(v) => {
+                  setMarginPct(v)
+                  persistRates({ marginPct: v })
+                }}
               />
             </div>
           </div>
@@ -926,7 +1109,9 @@ function QuoteCalculatorPage() {
               <div className="flex items-center gap-4 text-xs tabular-nums">
                 <div>
                   <span className="text-muted-foreground">{t('Wybrana ilość', 'Selected')}: </span>
-                  <span className="font-mono font-semibold">{selectedQty} {t('szt.', 'pcs')}</span>
+                  <span className="font-mono font-semibold">
+                    {selectedQty} {t('szt.', 'pcs')}
+                  </span>
                 </div>
                 {selectedRow && (
                   <div>
@@ -939,7 +1124,7 @@ function QuoteCalculatorPage() {
               </div>
 
               <div className="flex items-center gap-2">
-                <Button variant="outline" size="sm" onClick={handleExportCsv} disabled={!parsed}>
+                <Button variant="outline" size="sm" onClick={handleExportCsv}>
                   <Download className="h-3.5 w-3.5" />
                   <span>{t('Eksport CSV', 'Export CSV')}</span>
                 </Button>
@@ -947,15 +1132,12 @@ function QuoteCalculatorPage() {
                 {pushedWoId ? (
                   <Button variant="default" size="sm" onClick={() => void navigate({ to: '/production' })}>
                     <Check className="h-3.5 w-3.5" />
-                    <span>{t('Otwórz w harmonogramie', 'View in Schedule')} ({pushedWoId})</span>
+                    <span>
+                      {t('Otwórz w harmonogramie', 'View in Schedule')} ({pushedWoId})
+                    </span>
                   </Button>
                 ) : (
-                  <Button
-                    variant="default"
-                    size="sm"
-                    onClick={() => void handlePushToProduction()}
-                    disabled={busy || !parsed}
-                  >
+                  <Button variant="default" size="sm" onClick={() => void handlePushToProduction()} disabled={busy}>
                     <span>{t('Utwórz zlecenie produkcyjne', 'Create Work Order')}</span>
                   </Button>
                 )}
