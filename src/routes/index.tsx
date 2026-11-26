@@ -866,134 +866,160 @@ function QuoteCalculatorPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-x-6 gap-y-3.5 sm:grid-cols-2 lg:grid-cols-3">
-              <ParamControl
-                label={t('Stawka uzbrojenia', 'Setup Rate')}
-                unit="PLN/h"
-                value={setupRate}
-                min={50}
-                max={450}
-                step={5}
-                onChange={(v) => {
-                  setSetupRate(v)
-                  persistRates({ setupRate: v })
-                }}
-              />
-              <ParamControl
-                label={t('Stawka CAM', 'CAM Rate')}
-                unit="PLN/h"
-                value={camRate}
-                min={50}
-                max={500}
-                step={5}
-                onChange={(v) => {
-                  setCamRate(v)
-                  persistRates({ camRate: v })
-                }}
-              />
-              <ParamControl
-                label={t('Tokarka CNC', 'CNC Lathe Rate')}
-                unit="PLN/h"
-                value={latheRate}
-                min={50}
-                max={500}
-                step={5}
-                onChange={(v) => {
-                  setLatheRate(v)
-                  persistRates({ latheRate: v })
-                }}
-              />
-              <ParamControl
-                label={t('Frezarka CNC', 'CNC Mill Rate')}
-                unit="PLN/h"
-                value={millRate}
-                min={50}
-                max={600}
-                step={5}
-                onChange={(v) => {
-                  setMillRate(v)
-                  persistRates({ millRate: v })
-                }}
-              />
-              <ParamControl
-                label={t('Czas uzbrojenia', 'Setup Time')}
-                unit="min"
-                value={setupMin}
-                min={0}
-                max={300}
-                step={5}
-                onChange={setSetupMin}
-              />
-              <ParamControl
-                label={t('Programowanie CAM', 'CAM Time')}
-                unit="min"
-                value={progMin}
-                min={0}
-                max={360}
-                step={5}
-                onChange={setProgMin}
-              />
-              <ParamControl
-                label={t('Toczenie / szt.', 'Turning / pc')}
-                unit="min"
-                value={latheMin}
-                min={0}
-                max={120}
-                step={0.1}
-                onChange={setLatheMin}
-              />
-              <ParamControl
-                label={t('Frezowanie / szt.', 'Milling / pc')}
-                unit="min"
-                value={millMin}
-                min={0}
-                max={180}
-                step={0.1}
-                onChange={setMillMin}
-              />
-              <ParamControl
-                label={t('Surowiec / szt.', 'Raw Material / pc')}
-                unit="PLN"
-                value={materialPln}
-                min={0}
-                max={1500}
-                step={0.5}
-                disabled={freeIssue}
-                onChange={setMaterialPln}
-              />
-              <ParamControl
-                label={t('Kooperacja / szt.', 'External Process / pc')}
-                unit="PLN"
-                value={coopPln}
-                min={0}
-                max={600}
-                step={1}
-                onChange={setCoopPln}
-              />
-              <ParamControl
-                label={t('Naddatek / odpad', 'Scrap Allowance')}
-                unit="%"
-                value={scrapPct}
-                min={0}
-                max={35}
-                step={0.5}
-                onChange={(v) => {
-                  setScrapPct(v)
-                  persistRates({ scrapPct: v })
-                }}
-              />
-              <ParamControl
-                label={t('Marża', 'Margin')}
-                unit="%"
-                value={marginPct}
-                min={0}
-                max={75}
-                step={1}
-                onChange={(v) => {
-                  setMarginPct(v)
-                  persistRates({ marginPct: v })
-                }}
-              />
+            <div className="space-y-4">
+              {/* Group 1: Shop Hourly Rates */}
+              <div className="space-y-2.5">
+                <div className="text-[11px] font-medium text-muted-foreground">
+                  {t('1. Stawki godzinowe zakładu (zapisywane na stałe)', '1. Shop Hourly Rates (Saved as Default)')}
+                </div>
+                <div className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
+                  <ParamControl
+                    label={t('Uzbrojenie maszyny', 'Machine Setup Rate')}
+                    unit="PLN/h"
+                    value={setupRate}
+                    min={50}
+                    max={450}
+                    step={5}
+                    onChange={(v) => {
+                      setSetupRate(v)
+                      persistRates({ setupRate: v })
+                    }}
+                  />
+                  <ParamControl
+                    label={t('Programowanie CAM', 'CAM Programming Rate')}
+                    unit="PLN/h"
+                    value={camRate}
+                    min={50}
+                    max={500}
+                    step={5}
+                    onChange={(v) => {
+                      setCamRate(v)
+                      persistRates({ camRate: v })
+                    }}
+                  />
+                  <ParamControl
+                    label={t('Praca tokarki CNC', 'CNC Lathe Rate')}
+                    unit="PLN/h"
+                    value={latheRate}
+                    min={50}
+                    max={500}
+                    step={5}
+                    onChange={(v) => {
+                      setLatheRate(v)
+                      persistRates({ latheRate: v })
+                    }}
+                  />
+                  <ParamControl
+                    label={t('Praca frezarki CNC', 'CNC Mill Rate')}
+                    unit="PLN/h"
+                    value={millRate}
+                    min={50}
+                    max={600}
+                    step={5}
+                    onChange={(v) => {
+                      setMillRate(v)
+                      persistRates({ millRate: v })
+                    }}
+                  />
+                </div>
+              </div>
+
+              {/* Group 2: Part Machining Times */}
+              <div className="space-y-2.5 border-t border-border pt-3">
+                <div className="text-[11px] font-medium text-muted-foreground">
+                  {t('2. Czasy technologiczne tego detalu (jednorazowe vs. na 1 szt.)', '2. Part Setup & Cycle Times (One-Time vs. Per Piece)')}
+                </div>
+                <div className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
+                  <ParamControl
+                    label={t('Uzbrojenie (cała partia)', 'Setup Time (Batch)')}
+                    unit="min"
+                    value={setupMin}
+                    min={0}
+                    max={300}
+                    step={5}
+                    onChange={setSetupMin}
+                  />
+                  <ParamControl
+                    label={t('Program CAM (cała partia)', 'CAM Time (Batch)')}
+                    unit="min"
+                    value={progMin}
+                    min={0}
+                    max={360}
+                    step={5}
+                    onChange={setProgMin}
+                  />
+                  <ParamControl
+                    label={t('Toczenie 1 sztuki', 'Turning Cycle / pc')}
+                    unit="min"
+                    value={latheMin}
+                    min={0}
+                    max={120}
+                    step={0.1}
+                    onChange={setLatheMin}
+                  />
+                  <ParamControl
+                    label={t('Frezowanie / Cięcie 1 szt.', 'Milling / Cutting / pc')}
+                    unit="min"
+                    value={millMin}
+                    min={0}
+                    max={180}
+                    step={0.1}
+                    onChange={setMillMin}
+                  />
+                </div>
+              </div>
+
+              {/* Group 3: Material, External Coating & Margin */}
+              <div className="space-y-2.5 border-t border-border pt-3">
+                <div className="text-[11px] font-medium text-muted-foreground">
+                  {t('3. Surowiec, usługi zewnętrzne i marża', '3. Material, Subcontracting & Profit Margin')}
+                </div>
+                <div className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
+                  <ParamControl
+                    label={t('Surowiec na 1 szt.', 'Raw Material / pc')}
+                    unit="PLN"
+                    value={materialPln}
+                    min={0}
+                    max={1500}
+                    step={0.5}
+                    disabled={freeIssue}
+                    onChange={setMaterialPln}
+                  />
+                  <ParamControl
+                    label={t('Kooperacja na 1 szt.', 'External Coating / Heat / pc')}
+                    unit="PLN"
+                    value={coopPln}
+                    min={0}
+                    max={600}
+                    step={1}
+                    onChange={setCoopPln}
+                  />
+                  <ParamControl
+                    label={t('Naddatek / narzędzia', 'Scrap & Tool Wear')}
+                    unit="%"
+                    value={scrapPct}
+                    min={0}
+                    max={35}
+                    step={0.5}
+                    onChange={(v) => {
+                      setScrapPct(v)
+                      persistRates({ scrapPct: v })
+                    }}
+                  />
+                  <ParamControl
+                    label={t('Marża docelowa', 'Target Margin')}
+                    unit="%"
+                    value={marginPct}
+                    min={0}
+                    max={75}
+                    step={1}
+                    onChange={(v) => {
+                      setMarginPct(v)
+                      persistRates({ marginPct: v })
+                    }}
+                  />
+                </div>
+              </div>
             </div>
           </div>
 

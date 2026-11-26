@@ -841,22 +841,44 @@ export async function parsePdfUniversal(
 
   const bomProfiles = [
     ...rawText.matchAll(
-      /(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?).*?(?:Qty|szt\.?|pcs)\s*[:=]?\s*(\d+)/gi,
+      /(\d+(?:[.,]\d+)?)\s*[x×]\s*(\d+(?:[.,]\d+)?)\s*[x×]\s*(\d+(?:[.,]\d+)?)\s*[x×]\s*(\d+(?:[.,]\d+)?)(?:.*?(?:Qty|szt\.?|pcs)\s*[:=]?\s*(\d+)|\s+(\d{1,4})\b)/gi,
     ),
   ]
   const bomPlates = [
     ...rawText.matchAll(
-      /Plate\s*(\d+(?:\.\d+)?)\s*mm.*?(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?).*?(?:Qty|szt\.?|pcs)\s*[:=]?\s*(\d+)/gi,
+      /Plate\s*(\d+(?:[.,]\d+)?)\s*mm.*?(\d+(?:[.,]\d+)?)\s*[x×]\s*(\d+(?:[.,]\d+)?).*?(?:Qty|szt\.?|pcs)\s*[:=]?\s*(\d+)/gi,
     ),
   ]
-  const tubeMatch = rawText.match(/(?:Ro|Rura|Tube|PIPE)\s*(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)/i)
-  const turnedMatch = rawText.match(/(?:Turned\s*envelope\s*[:=]?\s*)?[Ø⌀]\s*(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)\s*(?:mm)?/i)
-  const blockMatch = rawText.match(/(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)\s*(?:mm)?/i)
+  const tubeMatch = rawText.match(/(?:Ro|Rura|Tube|PIPE)\s*(\d+(?:[.,]\d+)?)\s*[x×]\s*(\d+(?:[.,]\d+)?)/i)
+  const turnedMatch = rawText.match(/(?:Turned\s*envelope\s*[:=]?\s*)?[Ø⌀]\s*(\d+(?:[.,]\d+)?)\s*[x×]\s*(\d+(?:[.,]\d+)?)\s*(?:mm)?/i)
+  const blockMatch = rawText.match(/(\d+(?:[.,]\d+)?)\s*[x×]\s*(\d+(?:[.,]\d+)?)\s*[x×]\s*(\d+(?:[.,]\d+)?)\s*(?:mm)?/i)
+  const sheetThickMatch = rawText.match(/Grubo[śs][ćc]\s*(?:blachy)?\s*[-:=]?\s*(\d+(?:[.,]\d+)?)\s*mm/i)
+
+  // Isolate 2D CAD view callouts (strip titleblock address/postal/RAL/scale/date noise)
+  const calloutZone = rawText
+    .split(/\bA\s+A[\s\n]+B\s+B\b/)[0]
+    .replace(/\b\d{2}-\d{3}\b/g, ' ')
+    .replace(/RAL\s*\d{4}/gi, ' ')
+    .replace(/\b\d{2}\.\d{2}\.\d{4}\b/g, ' ')
+    .replace(/\b\d+\s*:\s*\d+\b/g, ' ')
+    .replace(/ul\.\s*\S+\s+\d+/gi, ' ')
+
+  const bendUpMatches = [...calloutZone.matchAll(/W\s+g[óo]r[ęe]\s+(\d+(?:[.,]\d+)?)/gi)].map((m) =>
+    parseFloat(m[1].replace(',', '.')),
+  )
+  const holePairMatches = [...calloutZone.matchAll(/(\d+)\s*[x×]\s*[Ø⌀]?(\d+(?:[.,]\d+)?)/g)]
+  const extraHoles = holePairMatches.reduce((acc, m) => acc + parseInt(m[1], 10), 0)
+  const holeDias = holePairMatches.map((m) => parseFloat(m[2].replace(',', '.')))
+  const totalHoles = Math.max(holeCount, extraHoles)
+  const totalBends = Math.max(bendCount, bendUpMatches.length)
+
+  const rawCalloutNums = [
+    ...calloutZone.matchAll(/(?<![A-Za-z0-9.,-])(\d{1,4}(?:[.,]\d+)?)(?!\s*°)(?![A-Za-z0-9.,])/g),
+  ]
+    .map((m) => parseFloat(m[1].replace(',', '.')))
+    .filter((n) => n > 0 && n < 4500)
 
   const warnings: string[] = []
-  if (charCount < 20) {
-    warnings.push('Scanned/raster PDF detected — verify or edit dimensions in the fields below.')
-  }
   if (missingSubDwg) {
     warnings.push('BOM references child item marked [SUB-DWG REQUIRED] — verify sub-component geometry.')
   }
@@ -864,13 +886,13 @@ export async function parsePdfUniversal(
   let category = 'milled_general'
   let totalLenMm = 120
   let maxCross = 45
-  let volCm3 = 85
-  let dimensions = '120x45x25 mm'
-  let setupMin = 40
-  let progMin = 50
-  let latheMin = Number((1.5 / km).toFixed(1))
-  let millMin = Number(((4.5 + 0.8 * (holeCount + threadCount)) / km).toFixed(1))
-  let vType = [0, 0, 0.8, 0.3]
+  let volCm3 = 65
+  let dimensions = 'Wpisz wymiary (brak w warstwie tekstu PDF)'
+  let setupMin = 35
+  let progMin = 40
+  let latheMin = 0
+  let millMin = Number(((3.5 + 0.8 * (totalHoles + threadCount)) / km).toFixed(1))
+  let vType = [0, 0, 0.8, 0.2]
 
   if (bomProfiles.length >= 2) {
     category = 'welded_frame'
@@ -878,45 +900,50 @@ export async function parsePdfUniversal(
     volCm3 = 0
     maxCross = 50
     for (const m of bomProfiles) {
-      const b = parseFloat(m[1])
-      const h = parseFloat(m[2])
-      const t = parseFloat(m[3])
-      const l = parseFloat(m[4])
-      const q = parseInt(m[5], 10)
+      const b = parseFloat(m[1].replace(',', '.'))
+      const h = parseFloat(m[2].replace(',', '.'))
+      const t = parseFloat(m[3].replace(',', '.'))
+      const l = parseFloat(m[4].replace(',', '.'))
+      const q = parseInt(m[5] || m[6] || '1', 10)
       maxCross = Math.max(maxCross, b, h)
       const area = b * h - Math.max(0, b - 2 * t) * Math.max(0, h - 2 * t)
       totalLenMm += l * q
       volCm3 += (area * l * q) / 1000
     }
     for (const p of bomPlates) {
-      volCm3 += (parseFloat(p[1]) * parseFloat(p[2]) * parseFloat(p[3]) * parseInt(p[4], 10)) / 1000
+      volCm3 +=
+        (parseFloat(p[1].replace(',', '.')) *
+          parseFloat(p[2].replace(',', '.')) *
+          parseFloat(p[3].replace(',', '.')) *
+          parseInt(p[4], 10)) /
+        1000
     }
-    dimensions = `BOM ${bomProfiles.length} profiles (${(totalLenMm / 1000).toFixed(2)} m) + ${bomPlates.length} plates`
+    dimensions = `BOM ${bomProfiles.length} profili (${(totalLenMm / 1000).toFixed(2)} m)`
     setupMin = Number((65 + 4 * bomProfiles.length + (hasCoating ? 10 : 0)).toFixed(1))
     progMin = Number((75 + 5 * (bomProfiles.length + bomPlates.length)).toFixed(1))
     latheMin = 0
-    millMin = Number(((totalLenMm / 320 + 1.8 * threadCount + 0.9 * holeCount + 2.5 * angleCount) / km).toFixed(1))
+    millMin = Number(((totalLenMm / 320 + 1.8 * threadCount + 0.9 * totalHoles + 2.5 * angleCount) / km).toFixed(1))
     vType = [0, 1, 0.25, 0]
   } else if (tubeMatch) {
     category = 'tube_cnc'
-    const od = parseFloat(tubeMatch[1])
-    const wall = parseFloat(tubeMatch[2])
-    const mLen = rawText.match(/L\s*=\s*(\d+(?:\.\d+)?)/i)
-    totalLenMm = mLen ? parseFloat(mLen[1]) : 1000
+    const od = parseFloat(tubeMatch[1].replace(',', '.'))
+    const wall = parseFloat(tubeMatch[2].replace(',', '.'))
+    const mLen = rawText.match(/L\s*=\s*(\d+(?:[.,]\d+)?)/i)
+    totalLenMm = mLen ? parseFloat(mLen[1].replace(',', '.')) : 1000
     maxCross = od
     const idMm = Math.max(0, od - 2 * wall)
     const area = (Math.PI / 4) * (od * od - idMm * idMm)
     volCm3 = (area * totalLenMm) / 1000
     dimensions = `Ro ${od}x${wall} L=${totalLenMm} mm`
-    setupMin = Number((35 + 2.5 * Math.min(6, bendCount)).toFixed(1))
-    progMin = Number((45 + 3 * Math.min(6, bendCount + angleCount)).toFixed(1))
+    setupMin = Number((35 + 2.5 * Math.min(6, totalBends)).toFixed(1))
+    progMin = Number((45 + 3 * Math.min(6, totalBends + angleCount)).toFixed(1))
     latheMin = Number(((1.2 + 0.35 * Math.max(1, threadCount)) / km).toFixed(1))
-    millMin = Number(((1.4 + 0.35 * bendCount + 0.25 * angleCount + totalLenMm / 1800) / km).toFixed(1))
+    millMin = Number(((1.4 + 0.35 * totalBends + 0.25 * angleCount + totalLenMm / 1800) / km).toFixed(1))
     vType = [1, 0, 0.15, 0.2]
   } else if (turnedMatch) {
     category = 'turned_shaft'
-    const dia = parseFloat(turnedMatch[1])
-    totalLenMm = parseFloat(turnedMatch[2])
+    const dia = parseFloat(turnedMatch[1].replace(',', '.'))
+    totalLenMm = parseFloat(turnedMatch[2].replace(',', '.'))
     maxCross = dia
     const barCm3 = ((Math.PI / 4) * dia * dia * totalLenMm) / 1000
     volCm3 = barCm3 * 0.68
@@ -929,9 +956,9 @@ export async function parsePdfUniversal(
     vType = [0, 0, millMin > 0 ? 0.15 : 0, 1]
   } else if (blockMatch) {
     category = 'milled_block'
-    const ax = parseFloat(blockMatch[1])
-    const bx = parseFloat(blockMatch[2])
-    const cx = parseFloat(blockMatch[3])
+    const ax = parseFloat(blockMatch[1].replace(',', '.'))
+    const bx = parseFloat(blockMatch[2].replace(',', '.'))
+    const cx = parseFloat(blockMatch[3].replace(',', '.'))
     const sorted = [ax, bx, cx].sort((a, b) => b - a)
     totalLenMm = sorted[0]
     maxCross = sorted[1]
@@ -942,9 +969,69 @@ export async function parsePdfUniversal(
     progMin = Number((40 + 6 * angleCount + 3 * threadCount + (tightTol ? 10 : 0)).toFixed(1))
     latheMin = 0
     millMin = Number(
-      ((2.5 + (billetCm3 * 0.35) / 14 + 1.4 * holeCount + 1.1 * threadCount + 2.2 * angleCount + (tightTol ? 2 : 0)) / km).toFixed(1),
+      ((2.5 + (billetCm3 * 0.35) / 14 + 1.4 * totalHoles + 1.1 * threadCount + 2.2 * angleCount + (tightTol ? 2 : 0)) / km).toFixed(1),
     )
     vType = [0, 0, 1, 0]
+  } else if (sheetThickMatch) {
+    // SolidWorks 2D Sheet Metal drawing (e.g. "Grubość blachy - 5 mm", scattered X/Y callouts, bends "W górę 110")
+    category = 'sheet_metal_cnc'
+    const th = parseFloat(sheetThickMatch[1].replace(',', '.'))
+    const cands = Array.from(
+      new Set(rawCalloutNums.filter((n) => n > th + 5 && !bendUpMatches.includes(n) && !holeDias.includes(n))),
+    ).sort((a, b) => b - a)
+    const lenMm = cands[0] ?? 120
+    const widMm = cands[1] ?? Math.round(lenMm * 0.65)
+    totalLenMm = lenMm
+    maxCross = widMm
+    volCm3 = (lenMm * widMm * th * 0.82) / 1000
+    const featNotes: string[] = []
+    if (bendUpMatches.length > 0) featNotes.push(`${bendUpMatches.length}× gięcie`)
+    if (totalHoles > 0) featNotes.push(`${totalHoles}× otw.`)
+    dimensions = `Blacha #${th} · ${lenMm}×${widMm} mm${featNotes.length ? ` (${featNotes.join(', ')})` : ''}`
+    setupMin = Number((25 + 5 * bendUpMatches.length).toFixed(1))
+    progMin = Number((25 + 4 * bendUpMatches.length + 2 * totalHoles).toFixed(1))
+    latheMin = 0
+    millMin = Number(((1.8 + (lenMm + widMm) / 140 + 0.6 * totalHoles + 0.9 * bendUpMatches.length) / km).toFixed(1))
+    vType = [0, 0, 1, 0]
+  } else {
+    // SolidWorks / Inventor 2D scattered callout dimensions (profiles, plates, brackets)
+    const profFn = cleanFileStem.match(/(\d{2,3})\s*[x×]\s*(\d{2,3})/)
+    const walls = rawCalloutNums.filter((n) => [2, 2.5, 3, 4, 5, 6, 8, 10].includes(n))
+    const bigs = Array.from(new Set(rawCalloutNums.filter((n) => n >= 15))).sort((a, b) => b - a)
+
+    if (profFn && bigs.length > 0) {
+      category = 'profile_cnc'
+      const b = parseFloat(profFn[1])
+      const h = parseFloat(profFn[2])
+      const t = walls.length > 0 ? Math.min(...walls) : 3
+      const l = bigs[0]
+      totalLenMm = l
+      maxCross = Math.max(b, h)
+      const area = b * h - Math.max(0, b - 2 * t) * Math.max(0, h - 2 * t)
+      volCm3 = (area * l) / 1000
+      dimensions = `Profil ${b}×${h}×${t} L=${l} mm`
+      setupMin = 30
+      progMin = 35
+      latheMin = 0
+      millMin = Number(((2.0 + l / 220 + 1.2 * angleCount + 0.7 * totalHoles) / km).toFixed(1))
+      vType = [0.4, 0.4, 0.4, 0]
+    } else if (bigs.length >= 2) {
+      category = 'milled_plate'
+      const l = bigs[0]
+      const w = bigs[1]
+      const th = walls.length > 0 ? Math.min(...walls) : bigs[2] ? Math.min(30, bigs[2]) : 5
+      totalLenMm = l
+      maxCross = w
+      volCm3 = (l * w * th * 0.8) / 1000
+      dimensions = `${l}×${w}×${th} mm`
+      setupMin = 30
+      progMin = 35
+      latheMin = 0
+      millMin = Number(((2.2 + (l * w) / 4500 + 0.8 * totalHoles + 1.0 * angleCount) / km).toFixed(1))
+      vType = [0, 0, 1, 0]
+    } else {
+      warnings.push('Rysunek nie zawiera wymiarów tekstowych (skan lub sam rzut) — wpisz wymiary ręcznie poniżej.')
+    }
   }
 
   const calcMassKg = Number(Math.max(0.02, (volCm3 * rho) / 1000).toFixed(3))
