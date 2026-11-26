@@ -91,6 +91,9 @@ export interface ShopRatesConfig {
   camRate: number
   latheRate: number
   millRate: number
+  cuttingRate: number
+  bendingRate: number
+  weldingRate: number
   fxRate: number
   vatPct: number
   scrapPct: number
@@ -108,7 +111,7 @@ export interface QuoteWorkspaceResponse {
 
 export interface MachineRow {
   id: string
-  machine_type: 'lathe' | 'mill'
+  machine_type: string
   label: string
   axes: string
   online: number
@@ -119,7 +122,7 @@ export interface WorkOrderRow {
   part_number: string
   customer: string
   material: string
-  machine_type: 'lathe' | 'mill'
+  machine_type: string
   machine_code: string
   priority: number
   qty: number
@@ -141,7 +144,7 @@ export interface GanttBlock {
   wo_id: string
   part_number: string
   machine_code: string
-  machine_type: 'lathe' | 'mill'
+  machine_type: string
   start_min: number
   end_min: number
   duration_min: number
@@ -168,7 +171,7 @@ export interface ScheduledWorkOrder extends WorkOrderRow {
 
 export interface MachineScheduleSummary {
   id: string
-  type: 'lathe' | 'mill'
+  type: string
   label: string
   online: boolean
   booked_min: number
@@ -263,6 +266,9 @@ const DEFAULT_SHOP_CONFIG: ShopRatesConfig = {
   camRate: 190,
   latheRate: 195,
   millRate: 235,
+  cuttingRate: 260,
+  bendingRate: 195,
+  weldingRate: 180,
   fxRate: 4.32,
   vatPct: 23,
   scrapPct: 3,
@@ -1153,7 +1159,7 @@ export function edgeSolveSchedule(
   const availOps = Math.max(1, params.operators_per_shift - params.absent_ops)
   const dailyOpPoolMin = Number((availOps * params.shifts * params.shift_min).toFixed(1))
 
-  const lathePool: { id: string; type: 'lathe' | 'mill'; label: string; online: boolean; cursor_min: number }[] = []
+  const lathePool: { id: string; type: string; label: string; online: boolean; cursor_min: number }[] = []
   const dbLathes = dbMachines.filter((m) => m.machine_type === 'lathe').slice(0, params.lathes)
   for (const m of dbLathes) {
     lathePool.push({ id: m.id, type: 'lathe', label: m.label, online: Boolean(m.online), cursor_min: 0 })
@@ -1162,7 +1168,7 @@ export function edgeSolveSchedule(
     lathePool.push({ id: `L${i}`, type: 'lathe', label: `CNC Lathe L${i}`, online: true, cursor_min: 0 })
   }
 
-  const millPool: { id: string; type: 'lathe' | 'mill'; label: string; online: boolean; cursor_min: number }[] = []
+  const millPool: { id: string; type: string; label: string; online: boolean; cursor_min: number }[] = []
   const dbMills = dbMachines.filter((m) => m.machine_type === 'mill').slice(0, params.mills)
   for (const m of dbMills) {
     millPool.push({ id: m.id, type: 'mill', label: m.label, online: Boolean(m.online), cursor_min: 0 })
@@ -1171,7 +1177,17 @@ export function edgeSolveSchedule(
     millPool.push({ id: `M${i}`, type: 'mill', label: `VMC Mill M${i}`, online: true, cursor_min: 0 })
   }
 
-  const allMachines = [...lathePool, ...millPool]
+  const extraPool = dbMachines
+    .filter((m) => m.machine_type !== 'lathe' && m.machine_type !== 'mill')
+    .map((m) => ({
+      id: m.id,
+      type: m.machine_type,
+      label: m.label,
+      online: Boolean(m.online),
+      cursor_min: 0,
+    }))
+
+  const allMachines = [...lathePool, ...millPool, ...extraPool]
   const sortedOrders = [...orders].sort((a, b) => {
     const ra = a.status === 'running' ? 0 : 1
     const rb = b.status === 'running' ? 0 : 1
@@ -1200,7 +1216,8 @@ export function edgeSolveSchedule(
   const scheduledOrders: ScheduledWorkOrder[] = []
 
   for (const wo of sortedOrders) {
-    const basePool = wo.machine_type === 'lathe' ? lathePool : millPool
+    const typeMatches = allMachines.filter((m) => m.type === wo.machine_type)
+    const basePool = typeMatches.length > 0 ? typeMatches : millPool
     const onlinePool = basePool.filter((m) => m.online)
     const pool = onlinePool.length > 0 ? onlinePool : basePool
 
@@ -1661,7 +1678,7 @@ export const pushQuoteToProduction = createServerFn({ method: 'POST' })
       partNumber: string
       customer: string
       material: string
-      machineType: 'lathe' | 'mill'
+      machineType: string
       qty: number
       setupMin: number
       cycleMin: number
@@ -1677,7 +1694,11 @@ export const pushQuoteToProduction = createServerFn({ method: 'POST' })
     const maxPrioRow = await db.prepare('SELECT COALESCE(MAX(priority), 0) AS mp FROM work_orders').first<{ mp: number }>()
     const nextPriority = Number(maxPrioRow?.mp ?? 80) + 10
     const woId = `WO-${Math.floor(1000 + Math.random() * 9000)}`
-    const machineCode = data.machineType === 'lathe' ? 'L1' : 'M2'
+    const matchMach = await db
+      .prepare('SELECT id FROM machines WHERE machine_type = ? ORDER BY online DESC, id ASC LIMIT 1')
+      .bind(data.machineType)
+      .first<{ id: string }>()
+    const machineCode = matchMach?.id ?? (data.machineType === 'lathe' ? 'L1' : 'M2')
 
     await db
       .prepare(
@@ -1731,19 +1752,22 @@ export const runProductionSchedule = createServerFn({ method: 'POST' })
     const dbMachines = machRes.results || []
     const workOrders = woRes.results || []
 
+    const hasExtraTypes = dbMachines.some((m) => m.machine_type !== 'lathe' && m.machine_type !== 'mill')
     let solved: Omit<ScheduleResult, 'db_machines'> | null = null
-    try {
-      const resp = await fetch('http://127.0.0.1:8799/schedule', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ params, machines: dbMachines, work_orders: workOrders }),
-        signal: AbortSignal.timeout(2500),
-      })
-      if (resp.ok) {
-        solved = (await resp.json()) as Omit<ScheduleResult, 'db_machines'>
+    if (!hasExtraTypes) {
+      try {
+        const resp = await fetch('http://127.0.0.1:8799/schedule', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ params, machines: dbMachines, work_orders: workOrders }),
+          signal: AbortSignal.timeout(2500),
+        })
+        if (resp.ok) {
+          solved = (await resp.json()) as Omit<ScheduleResult, 'db_machines'>
+        }
+      } catch {
+        // Edge discrete solver
       }
-    } catch {
-      // Edge discrete solver
     }
 
     if (!solved) {
@@ -1765,7 +1789,7 @@ export const mutateWorkOrder = createServerFn({ method: 'POST' })
             partNumber: string
             customer: string
             material: string
-            machineType: 'lathe' | 'mill'
+            machineType: string
             qty: number
             setupMin: number
             cycleMin: number
@@ -1791,6 +1815,10 @@ export const mutateWorkOrder = createServerFn({ method: 'POST' })
     if (data.action === 'create') {
       const maxP = await db.prepare('SELECT COALESCE(MAX(priority), 0) AS mp FROM work_orders').first<{ mp: number }>()
       const woId = `WO-${Math.floor(1000 + Math.random() * 9000)}`
+      const matchMach = await db
+        .prepare('SELECT id FROM machines WHERE machine_type = ? ORDER BY online DESC, id ASC LIMIT 1')
+        .bind(data.machineType)
+        .first<{ id: string }>()
       await db
         .prepare(
           `INSERT INTO work_orders
@@ -1803,7 +1831,7 @@ export const mutateWorkOrder = createServerFn({ method: 'POST' })
           data.customer.trim() || 'ACCT-104',
           data.material.trim() || 'S355',
           data.machineType,
-          data.machineType === 'lathe' ? 'L1' : 'M1',
+          matchMach?.id ?? (data.machineType === 'lathe' ? 'L1' : 'M1'),
           Number(maxP?.mp ?? 80) + 10,
           Math.max(1, Math.round(data.qty)),
           Math.max(5, Number(data.setupMin)),
@@ -1871,6 +1899,29 @@ export const toggleMachineStatus = createServerFn({ method: 'POST' })
       .prepare('UPDATE machines SET online = CASE WHEN online = 1 THEN 0 ELSE 1 END WHERE id = ?')
       .bind(data.machineId)
       .run()
+    return { ok: true }
+  })
+
+export const mutateMachine = createServerFn({ method: 'POST' })
+  .validator(
+    (
+      input:
+        | { action: 'create'; id: string; machineType: string; label: string; axes: string }
+        | { action: 'delete'; id: string },
+    ) => input,
+  )
+  .handler(async ({ data }) => {
+    const db = env.DB
+    await ensureDbReady(db)
+    if (data.action === 'create') {
+      const cleanId = data.id.trim().toUpperCase() || `C-${Math.floor(10 + Math.random() * 90)}`
+      await db
+        .prepare('INSERT OR REPLACE INTO machines (id, machine_type, label, axes, online) VALUES (?, ?, ?, ?, 1)')
+        .bind(cleanId, data.machineType.trim(), data.label.trim() || cleanId, data.axes.trim() || 'Standard')
+        .run()
+      return { ok: true, id: cleanId }
+    }
+    await db.prepare('DELETE FROM machines WHERE id = ?').bind(data.id).run()
     return { ok: true }
   })
 

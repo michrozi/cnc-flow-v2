@@ -122,11 +122,17 @@ function QuoteCalculatorPage() {
   const [camRate, setCamRate] = useState<number>(190)
   const [latheRate, setLatheRate] = useState<number>(195)
   const [millRate, setMillRate] = useState<number>(235)
+  const [cuttingRate, setCuttingRate] = useState<number>(260)
+  const [bendingRate, setBendingRate] = useState<number>(195)
+  const [weldingRate, setWeldingRate] = useState<number>(180)
 
   const [setupMin, setSetupMin] = useState<number>(45)
   const [progMin, setProgMin] = useState<number>(60)
   const [latheMin, setLatheMin] = useState<number>(0)
   const [millMin, setMillMin] = useState<number>(8)
+  const [cuttingMin, setCuttingMin] = useState<number>(0)
+  const [bendingMin, setBendingMin] = useState<number>(0)
+  const [weldingMin, setWeldingMin] = useState<number>(0)
   const [materialPln, setMaterialPln] = useState<number>(15)
   const [coopPln, setCoopPln] = useState<number>(0)
   const [scrapPct, setScrapPct] = useState<number>(3)
@@ -151,6 +157,9 @@ function QuoteCalculatorPage() {
       setCamRate(ws.shopConfig.camRate)
       setLatheRate(ws.shopConfig.latheRate)
       setMillRate(ws.shopConfig.millRate)
+      setCuttingRate(ws.shopConfig.cuttingRate ?? 260)
+      setBendingRate(ws.shopConfig.bendingRate ?? 195)
+      setWeldingRate(ws.shopConfig.weldingRate ?? 180)
       setFxRate(ws.shopConfig.fxRate)
       setVatPct(ws.shopConfig.vatPct)
       setScrapPct(ws.shopConfig.scrapPct)
@@ -170,7 +179,22 @@ function QuoteCalculatorPage() {
       setSetupMin(d.setup_min)
       setProgMin(d.prog_min)
       setLatheMin(d.lathe_min)
-      setMillMin(d.mill_min)
+      if (p.category === 'sheet_metal_cnc') {
+        setCuttingMin(Number((d.mill_min * 0.55).toFixed(1)))
+        setBendingMin(Number((d.mill_min * 0.45).toFixed(1)))
+        setMillMin(0)
+        setWeldingMin(0)
+      } else if (p.category === 'welded_frame') {
+        setCuttingMin(Number((d.mill_min * 0.25).toFixed(1)))
+        setMillMin(Number((d.mill_min * 0.25).toFixed(1)))
+        setWeldingMin(Number((d.mill_min * 0.5).toFixed(1)))
+        setBendingMin(0)
+      } else {
+        setMillMin(d.mill_min)
+        setCuttingMin(0)
+        setBendingMin(0)
+        setWeldingMin(0)
+      }
       setMaterialPln(d.material_pln)
       setFreeIssue(d.free_issue)
       setCoopPln(d.coop_days > 0 ? Number(Math.max(12, p.mass_kg * 3.2).toFixed(1)) : 0)
@@ -251,7 +275,12 @@ function QuoteCalculatorPage() {
 
   const matrixRows = useMemo(() => {
     const oneTimePln = (setupMin / 60) * setupRate + (progMin / 60) * camRate
-    const machPerPcPln = (latheMin / 60) * latheRate + (millMin / 60) * millRate
+    const machPerPcPln =
+      (latheMin / 60) * latheRate +
+      (millMin / 60) * millRate +
+      (cuttingMin / 60) * cuttingRate +
+      (bendingMin / 60) * bendingRate +
+      (weldingMin / 60) * weldingRate
     const matAndCoopPln = (freeIssue ? 0 : materialPln) + coopPln
     const marginDivisor = Math.max(0.05, 1 - Math.min(95, marginPct) / 100)
     const vatMult = vatEnabled ? 1 + Math.max(0, vatPct) / 100 : 1
@@ -283,6 +312,12 @@ function QuoteCalculatorPage() {
     latheRate,
     millMin,
     millRate,
+    cuttingMin,
+    cuttingRate,
+    bendingMin,
+    bendingRate,
+    weldingMin,
+    weldingRate,
     freeIssue,
     materialPln,
     coopPln,
@@ -313,7 +348,7 @@ function QuoteCalculatorPage() {
           setupMin,
           progMin,
           latheMin,
-          millMin,
+          millMin: Number((millMin + cuttingMin + bendingMin + weldingMin).toFixed(1)),
           unitPricePln: selectedRow.unitNetPln,
           vec: activeDoc?.parsed.vec ?? [0, 0, 1, 0, 0.5, 0.5, 0.7, 0.5],
         },
@@ -328,8 +363,16 @@ function QuoteCalculatorPage() {
   const handlePushToProduction = async () => {
     setBusy(true)
     try {
-      const machineType: 'lathe' | 'mill' = latheMin > millMin ? 'lathe' : 'mill'
-      const cycleMin = Number(Math.max(0.5, latheMin + millMin).toFixed(1))
+      const candidates: [string, number][] = [
+        ['lathe', latheMin],
+        ['mill', millMin],
+        ['laser', cuttingMin],
+        ['press_brake', bendingMin],
+        ['welding', weldingMin],
+      ]
+      candidates.sort((a, b) => b[1] - a[1])
+      const machineType = candidates[0][1] > 0 ? candidates[0][0] : 'mill'
+      const cycleMin = Number(Math.max(0.5, latheMin + millMin + cuttingMin + bendingMin + weldingMin).toFixed(1))
       const res = await pushQuoteToProduction({
         data: {
           partNumber: specPartNo,
@@ -870,11 +913,11 @@ function QuoteCalculatorPage() {
               {/* Group 1: Shop Hourly Rates */}
               <div className="space-y-2.5">
                 <div className="text-[11px] font-medium text-muted-foreground">
-                  {t('1. Stawki godzinowe zakładu (zapisywane na stałe)', '1. Shop Hourly Rates (Saved as Default)')}
+                  {t('1. Stawki godzinowe gniazd produkcyjnych (zapisywane na stałe)', '1. Workstation Hourly Rates (Saved as Default)')}
                 </div>
                 <div className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
                   <ParamControl
-                    label={t('Uzbrojenie maszyny', 'Machine Setup Rate')}
+                    label={t('Uzbrojenie maszyn', 'Machine Setup Rate')}
                     unit="PLN/h"
                     value={setupRate}
                     min={50}
@@ -898,7 +941,7 @@ function QuoteCalculatorPage() {
                     }}
                   />
                   <ParamControl
-                    label={t('Praca tokarki CNC', 'CNC Lathe Rate')}
+                    label={t('Tokarka CNC', 'CNC Lathe Rate')}
                     unit="PLN/h"
                     value={latheRate}
                     min={50}
@@ -910,7 +953,7 @@ function QuoteCalculatorPage() {
                     }}
                   />
                   <ParamControl
-                    label={t('Praca frezarki CNC', 'CNC Mill Rate')}
+                    label={t('Frezarka CNC (3 / 5-os.)', 'CNC Mill Rate (3 / 5-Axis)')}
                     unit="PLN/h"
                     value={millRate}
                     min={50}
@@ -921,17 +964,53 @@ function QuoteCalculatorPage() {
                       persistRates({ millRate: v })
                     }}
                   />
+                  <ParamControl
+                    label={t('Cięcie (Laser / Piła / Woda)', 'Cutting (Laser / Saw / Waterjet)')}
+                    unit="PLN/h"
+                    value={cuttingRate}
+                    min={50}
+                    max={700}
+                    step={5}
+                    onChange={(v) => {
+                      setCuttingRate(v)
+                      persistRates({ cuttingRate: v })
+                    }}
+                  />
+                  <ParamControl
+                    label={t('Gięcie (Prasa krawędziowa)', 'Bending (Press Brake)')}
+                    unit="PLN/h"
+                    value={bendingRate}
+                    min={50}
+                    max={500}
+                    step={5}
+                    onChange={(v) => {
+                      setBendingRate(v)
+                      persistRates({ bendingRate: v })
+                    }}
+                  />
+                  <ParamControl
+                    label={t('Spawanie / Szlif. / EDM / Montaż', 'Welding / Grinding / EDM / Assy')}
+                    unit="PLN/h"
+                    value={weldingRate}
+                    min={50}
+                    max={500}
+                    step={5}
+                    onChange={(v) => {
+                      setWeldingRate(v)
+                      persistRates({ weldingRate: v })
+                    }}
+                  />
                 </div>
               </div>
 
               {/* Group 2: Part Machining Times */}
               <div className="space-y-2.5 border-t border-border pt-3">
                 <div className="text-[11px] font-medium text-muted-foreground">
-                  {t('2. Czasy technologiczne tego detalu (jednorazowe vs. na 1 szt.)', '2. Part Setup & Cycle Times (One-Time vs. Per Piece)')}
+                  {t('2. Czasy operacji tego detalu (jednorazowe vs. na 1 szt.)', '2. Part Operation Times (One-Time Batch vs. Per Piece)')}
                 </div>
                 <div className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
                   <ParamControl
-                    label={t('Uzbrojenie (cała partia)', 'Setup Time (Batch)')}
+                    label={t('Uzbrojenie (cała partia)', 'Setup Time (Whole Batch)')}
                     unit="min"
                     value={setupMin}
                     min={0}
@@ -940,7 +1019,7 @@ function QuoteCalculatorPage() {
                     onChange={setSetupMin}
                   />
                   <ParamControl
-                    label={t('Program CAM (cała partia)', 'CAM Time (Batch)')}
+                    label={t('Program CAM (cała partia)', 'CAM Time (Whole Batch)')}
                     unit="min"
                     value={progMin}
                     min={0}
@@ -949,7 +1028,7 @@ function QuoteCalculatorPage() {
                     onChange={setProgMin}
                   />
                   <ParamControl
-                    label={t('Toczenie 1 sztuki', 'Turning Cycle / pc')}
+                    label={t('Toczenie CNC / 1 szt.', 'CNC Turning / pc')}
                     unit="min"
                     value={latheMin}
                     min={0}
@@ -958,13 +1037,40 @@ function QuoteCalculatorPage() {
                     onChange={setLatheMin}
                   />
                   <ParamControl
-                    label={t('Frezowanie / Cięcie 1 szt.', 'Milling / Cutting / pc')}
+                    label={t('Frezowanie CNC / 1 szt.', 'CNC Milling / pc')}
                     unit="min"
                     value={millMin}
                     min={0}
                     max={180}
                     step={0.1}
                     onChange={setMillMin}
+                  />
+                  <ParamControl
+                    label={t('Cięcie (Laser / Piła) / 1 szt.', 'Cutting (Laser / Saw) / pc')}
+                    unit="min"
+                    value={cuttingMin}
+                    min={0}
+                    max={120}
+                    step={0.1}
+                    onChange={setCuttingMin}
+                  />
+                  <ParamControl
+                    label={t('Gięcie (Krawędziarka) / 1 szt.', 'Bending (Press Brake) / pc')}
+                    unit="min"
+                    value={bendingMin}
+                    min={0}
+                    max={120}
+                    step={0.1}
+                    onChange={setBendingMin}
+                  />
+                  <ParamControl
+                    label={t('Spawanie / Szlif. / EDM / 1 szt.', 'Welding / Grinding / EDM / pc')}
+                    unit="min"
+                    value={weldingMin}
+                    min={0}
+                    max={180}
+                    step={0.1}
+                    onChange={setWeldingMin}
                   />
                 </div>
               </div>

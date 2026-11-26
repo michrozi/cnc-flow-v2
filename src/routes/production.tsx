@@ -17,6 +17,7 @@ import { Slider } from '#/components/ui/slider'
 import { useAppPrefs } from '#/lib/i18n'
 import { cn } from '#/lib/utils'
 import {
+  mutateMachine,
   mutateWorkOrder,
   runProductionSchedule,
   toggleMachineStatus,
@@ -86,11 +87,17 @@ function ProductionCalculatorPage() {
   const [busy, setBusy] = useState<boolean>(false)
   const [editMap, setEditMap] = useState<Record<string, { qty: string; cycle: string }>>({})
 
+  const [addMachOpen, setAddMachOpen] = useState<boolean>(false)
+  const [machId, setMachId] = useState<string>('LSR-1')
+  const [machType, setMachType] = useState<string>('laser')
+  const [machLabel, setMachLabel] = useState<string>('Laser Fiber 6kW')
+  const [machAxes, setMachAxes] = useState<string>('3000x1500')
+
   const [addOpen, setAddOpen] = useState<boolean>(false)
   const [newPart, setNewPart] = useState<string>('DWG-6640-FLANGE')
   const [newAcct, setNewAcct] = useState<string>('ACCT-312')
   const [newMat, setNewMat] = useState<string>('1.4571')
-  const [newType, setNewType] = useState<'lathe' | 'mill'>('lathe')
+  const [newType, setNewType] = useState<string>('lathe')
   const [newQty, setNewQty] = useState<number>(45)
   const [newSetup, setNewSetup] = useState<number>(40)
   const [newCycle, setNewCycle] = useState<number>(6.5)
@@ -299,7 +306,7 @@ function ProductionCalculatorPage() {
                 onChange={(v) => updateParam('t_1to2', v)}
               />
               <PlantSlider
-                label={t('Bufor dostawy stali', 'Material Buffer')}
+                label={t('Opóźnienie dostawy surowca', 'Material Delivery Delay')}
                 unit="d"
                 value={params.lead_buffer_days}
                 min={0}
@@ -307,7 +314,7 @@ function ProductionCalculatorPage() {
                 onChange={(v) => updateParam('lead_buffer_days', v)}
               />
               <PlantSlider
-                label={t('Bufor kooperacji', 'External Coating Buffer')}
+                label={t('Opóźnienie usług zewn. (lakiernia)', 'External Coating / Heat Delay')}
                 unit="d"
                 value={params.coop_buffer_days}
                 min={0}
@@ -323,10 +330,97 @@ function ProductionCalculatorPage() {
           {/* Machine Timeline */}
           <div className="rounded-lg border border-border bg-card p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-sm font-medium">{t('Obciążenie maszyn', 'Machine Utilization')}</span>
-              <span className="text-xs text-muted-foreground">
-                {t('Kliknij ikonę zasilania, aby wyłączyć maszynę do serwisu', 'Click power icon to toggle maintenance')}
-              </span>
+              <div className="flex items-center gap-3">
+                <span className="text-sm font-medium">{t('Obciążenie parku maszynowego', 'Machine Utilization')}</span>
+                <span className="text-xs text-muted-foreground hidden sm:inline">
+                  {t('Ikona zasilania włącza / wyłącza serwis', 'Power icon toggles maintenance')}
+                </span>
+              </div>
+
+              <Dialog open={addMachOpen} onOpenChange={setAddMachOpen}>
+                <DialogTrigger asChild>
+                  <Button variant="outline" size="sm" className="h-7 text-xs">
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>{t('Dodaj maszynę', 'Add Machine')}</span>
+                  </Button>
+                </DialogTrigger>
+                <DialogContent className="max-w-md space-y-4 text-xs">
+                  <DialogTitle className="text-sm font-medium">
+                    {t('Dodaj dowolną maszynę do hali', 'Add Machine / Workstation')}
+                  </DialogTitle>
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault()
+                      setBusy(true)
+                      try {
+                        await mutateMachine({
+                          data: {
+                            action: 'create',
+                            id: machId,
+                            machineType: machType,
+                            label: machLabel,
+                            axes: machAxes,
+                          },
+                        })
+                        setAddMachOpen(false)
+                        await refreshSchedule(params)
+                      } finally {
+                        setBusy(false)
+                      }
+                    }}
+                    className="space-y-3"
+                  >
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <label className="space-y-1">
+                        <span className="text-muted-foreground">{t('Kod gniazda (np. LSR-1)', 'Machine Code')}</span>
+                        <input
+                          value={machId}
+                          onChange={(e) => setMachId(e.target.value)}
+                          required
+                          className="w-full rounded border border-border bg-background px-2.5 py-1.5 font-mono"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-muted-foreground">{t('Rodzaj procesu', 'Process Type')}</span>
+                        <select
+                          value={machType}
+                          onChange={(e) => setMachType(e.target.value)}
+                          className="w-full rounded border border-border bg-background px-2.5 py-1.5"
+                        >
+                          <option value="laser">{t('Laser / Piła / Waterjet', 'Laser / Saw / Waterjet')}</option>
+                          <option value="press_brake">{t('Prasa krawędziowa (gięcie)', 'Press Brake (Bending)')}</option>
+                          <option value="welding">{t('Spawalnia MIG/TIG / Montaż', 'Welding / Assembly')}</option>
+                          <option value="grinder">{t('Szlifierka / EDM', 'Grinder / Wire EDM')}</option>
+                          <option value="mill">{t('Frezarka CNC', 'CNC Mill')}</option>
+                          <option value="lathe">{t('Tokarka CNC', 'CNC Lathe')}</option>
+                        </select>
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-muted-foreground">{t('Nazwa maszyny', 'Machine Label')}</span>
+                        <input
+                          value={machLabel}
+                          onChange={(e) => setMachLabel(e.target.value)}
+                          required
+                          className="w-full rounded border border-border bg-background px-2.5 py-1.5"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-muted-foreground">{t('Pole robocze / Osie', 'Work Envelope')}</span>
+                        <input
+                          value={machAxes}
+                          onChange={(e) => setMachAxes(e.target.value)}
+                          className="w-full rounded border border-border bg-background px-2.5 py-1.5 font-mono"
+                        />
+                      </label>
+                    </div>
+                    <div className="flex justify-end pt-1">
+                      <Button type="submit" size="sm" disabled={busy}>
+                        {t('Zapisz maszynę', 'Save Machine')}
+                      </Button>
+                    </div>
+                  </form>
+                </DialogContent>
+              </Dialog>
             </div>
 
             <div className="space-y-2">
@@ -389,9 +483,24 @@ function ProductionCalculatorPage() {
                       </div>
                     </div>
 
-                    <div className="col-span-3 sm:col-span-2 text-right font-mono tabular-nums">
-                      <div className="text-xs font-semibold">{m.online ? `${m.util_pct}%` : 'OFF'}</div>
-                      <div className="text-[10px] text-muted-foreground">{m.booked_min} min</div>
+                    <div className="col-span-3 sm:col-span-2 flex items-center justify-end gap-1.5 font-mono tabular-nums">
+                      <div className="text-right">
+                        <div className="text-xs font-semibold">{m.online ? `${m.util_pct}%` : 'OFF'}</div>
+                        <div className="text-[10px] text-muted-foreground">{m.booked_min}m</div>
+                      </div>
+                      {isDbBacked && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await mutateMachine({ data: { action: 'delete', id: m.id } })
+                            await refreshSchedule(params)
+                          }}
+                          className="p-0.5 text-muted-foreground hover:text-rose-500 cursor-pointer"
+                          title={t('Usuń maszynę', 'Delete machine')}
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 )
@@ -462,11 +571,15 @@ function ProductionCalculatorPage() {
                         <span className="text-muted-foreground">{t('Typ maszyny', 'Machine Type')}</span>
                         <select
                           value={newType}
-                          onChange={(e) => setNewType(e.target.value as 'lathe' | 'mill')}
+                          onChange={(e) => setNewType(e.target.value)}
                           className="w-full rounded border border-border bg-background px-2.5 py-1.5"
                         >
-                          <option value="mill">{t('Frezarka', 'Mill')}</option>
-                          <option value="lathe">{t('Tokarka', 'Lathe')}</option>
+                          <option value="mill">{t('Frezarka CNC', 'CNC Mill')}</option>
+                          <option value="lathe">{t('Tokarka CNC', 'CNC Lathe')}</option>
+                          <option value="laser">{t('Laser / Piła / Waterjet', 'Laser / Saw / Waterjet')}</option>
+                          <option value="press_brake">{t('Prasa krawędziowa (gięcie)', 'Press Brake')}</option>
+                          <option value="welding">{t('Spawalnia / Montaż', 'Welding / Assembly')}</option>
+                          <option value="grinder">{t('Szlifierka / EDM', 'Grinder / EDM')}</option>
                         </select>
                       </label>
                       <label className="space-y-1">
