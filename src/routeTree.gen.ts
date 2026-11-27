@@ -10,53 +10,128 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as MobileRouteImport } from './routes/mobile'
-import { Route as ProductionRouteImport } from './routes/production'
+import { Route as ApkRouteImport } from './routes/apk'
+import { Route as PlanowanieRouteImport } from './routes/planowanie'
+import { Route as RaportyRouteImport } from './routes/raporty'
+import { Route as RealizacjeRouteImport } from './routes/realizacje'
+import { Route as UstawieniaRouteImport } from './routes/ustawienia'
+import { Route as WycenaRouteImport } from './routes/wycena'
+import { Route as ZapytaniaRouteImport } from './routes/zapytania'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const MobileRoute = MobileRouteImport.update({
-  id: '/mobile',
-  path: '/mobile',
+const ApkRoute = ApkRouteImport.update({
+  id: '/apk',
+  path: '/apk',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ProductionRoute = ProductionRouteImport.update({
-  id: '/production',
-  path: '/production',
+const PlanowanieRoute = PlanowanieRouteImport.update({
+  id: '/planowanie',
+  path: '/planowanie',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RaportyRoute = RaportyRouteImport.update({
+  id: '/raporty',
+  path: '/raporty',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RealizacjeRoute = RealizacjeRouteImport.update({
+  id: '/realizacje',
+  path: '/realizacje',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const UstawieniaRoute = UstawieniaRouteImport.update({
+  id: '/ustawienia',
+  path: '/ustawienia',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WycenaRoute = WycenaRouteImport.update({
+  id: '/wycena',
+  path: '/wycena',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ZapytaniaRoute = ZapytaniaRouteImport.update({
+  id: '/zapytania',
+  path: '/zapytania',
   getParentRoute: () => rootRouteImport,
 } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/mobile': typeof MobileRoute
-  '/production': typeof ProductionRoute
+  '/apk': typeof ApkRoute
+  '/planowanie': typeof PlanowanieRoute
+  '/raporty': typeof RaportyRoute
+  '/realizacje': typeof RealizacjeRoute
+  '/ustawienia': typeof UstawieniaRoute
+  '/wycena': typeof WycenaRoute
+  '/zapytania': typeof ZapytaniaRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/mobile': typeof MobileRoute
-  '/production': typeof ProductionRoute
+  '/apk': typeof ApkRoute
+  '/planowanie': typeof PlanowanieRoute
+  '/raporty': typeof RaportyRoute
+  '/realizacje': typeof RealizacjeRoute
+  '/ustawienia': typeof UstawieniaRoute
+  '/wycena': typeof WycenaRoute
+  '/zapytania': typeof ZapytaniaRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/mobile': typeof MobileRoute
-  '/production': typeof ProductionRoute
+  '/apk': typeof ApkRoute
+  '/planowanie': typeof PlanowanieRoute
+  '/raporty': typeof RaportyRoute
+  '/realizacje': typeof RealizacjeRoute
+  '/ustawienia': typeof UstawieniaRoute
+  '/wycena': typeof WycenaRoute
+  '/zapytania': typeof ZapytaniaRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/mobile' | '/production'
+  fullPaths:
+    | '/'
+    | '/apk'
+    | '/planowanie'
+    | '/raporty'
+    | '/realizacje'
+    | '/ustawienia'
+    | '/wycena'
+    | '/zapytania'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/mobile' | '/production'
-  id: '__root__' | '/' | '/mobile' | '/production'
+  to:
+    | '/'
+    | '/apk'
+    | '/planowanie'
+    | '/raporty'
+    | '/realizacje'
+    | '/ustawienia'
+    | '/wycena'
+    | '/zapytania'
+  id:
+    | '__root__'
+    | '/'
+    | '/apk'
+    | '/planowanie'
+    | '/raporty'
+    | '/realizacje'
+    | '/ustawienia'
+    | '/wycena'
+    | '/zapytania'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  MobileRoute: typeof MobileRoute
-  ProductionRoute: typeof ProductionRoute
+  ApkRoute: typeof ApkRoute
+  PlanowanieRoute: typeof PlanowanieRoute
+  RaportyRoute: typeof RaportyRoute
+  RealizacjeRoute: typeof RealizacjeRoute
+  UstawieniaRoute: typeof UstawieniaRoute
+  WycenaRoute: typeof WycenaRoute
+  ZapytaniaRoute: typeof ZapytaniaRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -68,18 +143,53 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/mobile': {
-      id: '/mobile'
-      path: '/mobile'
-      fullPath: '/mobile'
-      preLoaderRoute: typeof MobileRouteImport
+    '/apk': {
+      id: '/apk'
+      path: '/apk'
+      fullPath: '/apk'
+      preLoaderRoute: typeof ApkRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/production': {
-      id: '/production'
-      path: '/production'
-      fullPath: '/production'
-      preLoaderRoute: typeof ProductionRouteImport
+    '/planowanie': {
+      id: '/planowanie'
+      path: '/planowanie'
+      fullPath: '/planowanie'
+      preLoaderRoute: typeof PlanowanieRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/raporty': {
+      id: '/raporty'
+      path: '/raporty'
+      fullPath: '/raporty'
+      preLoaderRoute: typeof RaportyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/realizacje': {
+      id: '/realizacje'
+      path: '/realizacje'
+      fullPath: '/realizacje'
+      preLoaderRoute: typeof RealizacjeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/ustawienia': {
+      id: '/ustawienia'
+      path: '/ustawienia'
+      fullPath: '/ustawienia'
+      preLoaderRoute: typeof UstawieniaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/wycena': {
+      id: '/wycena'
+      path: '/wycena'
+      fullPath: '/wycena'
+      preLoaderRoute: typeof WycenaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/zapytania': {
+      id: '/zapytania'
+      path: '/zapytania'
+      fullPath: '/zapytania'
+      preLoaderRoute: typeof ZapytaniaRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -87,8 +197,13 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  MobileRoute: MobileRoute,
-  ProductionRoute: ProductionRoute,
+  ApkRoute: ApkRoute,
+  PlanowanieRoute: PlanowanieRoute,
+  RaportyRoute: RaportyRoute,
+  RealizacjeRoute: RealizacjeRoute,
+  UstawieniaRoute: UstawieniaRoute,
+  WycenaRoute: WycenaRoute,
+  ZapytaniaRoute: ZapytaniaRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
