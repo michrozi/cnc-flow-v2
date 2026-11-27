@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "cnc-flow-v2",
+  "name": "cnc-flow-ars-v2",
   "compatibility_date": "2025-09-02",
   "compatibility_flags": [
     "nodejs_compat"
@@ -32,12 +32,13 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "cnc-flow-v2-d1",
+      "database_name": "cnc-flow-ars-v2-d1",
       "migrations_dir": "migrations"
     }
   ],
   "env": {
     "production": {
+      "name": "cnc-flow-ars-v2",
       "containers": [
         {
           "class_name": "ExtractorContainer",
@@ -56,7 +57,7 @@
       "d1_databases": [
         {
           "binding": "DB",
-          "database_name": "cnc-flow-v2-d1",
+          "database_name": "cnc-flow-ars-v2-d1",
           "migrations_dir": "migrations"
         }
       ]
