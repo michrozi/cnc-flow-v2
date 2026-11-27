@@ -68,7 +68,6 @@ function RealizacjePage() {
       <UploadPanel
         title="Dodaj nową realizację lub rysunek historyczny do bazy wiedzy"
         buttonLabel="Odczytaj dokumentację i zapisz w bazie wiedzy"
-        defaultClientCode="KTR-B"
         onSubmitFiles={async (payload) => {
           const res = await extractAndCreateQuote({ data: { ...payload, saveToKbOnly: true } })
           await router.invalidate()

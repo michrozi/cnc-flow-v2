@@ -2,6 +2,7 @@ import { Plus, Trash2 } from 'lucide-react'
 import { fmtPl, fmtPln } from '#/lib/format'
 import { equivalentRatePct } from '#/lib/pricing'
 import type { PricingConvention, RoutingOp, TierBreakdown, WorkCenter } from '#/lib/pricing'
+import { TierPricingTable } from './TierPricingTable'
 
 interface KartaMaterialowaProps {
   workCenters: WorkCenter[]
@@ -37,7 +38,6 @@ interface KartaMaterialowaProps {
 
 export function KartaMaterialowa(p: KartaMaterialowaProps) {
   const eq = equivalentRatePct(p.convention.pricingMode, p.convention.ratePct)
-  const activeTier = p.tierRows.find((r) => r.qty === p.selectedQty) || p.tierRows[0]
 
   function updateOp(id: string, patch: Partial<RoutingOp>) {
     p.setRouting(p.routing.map((op) => (op.id === id ? { ...op, ...patch } : op)))
@@ -67,7 +67,7 @@ export function KartaMaterialowa(p: KartaMaterialowaProps) {
         <div>
           <h2 className="text-base font-semibold text-foreground">Karta materiałowa i marszruta</h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Odzwierciedlenie arkusza kosztorysowego: operacje na dowolnych gniazdach, przygotówka brutto, kooperacja i zmienna konwencja cenowa.
+            Operacje na dowolnych gniazdach, przygotówka brutto, kooperacja i zmienna konwencja cenowa.
           </p>
         </div>
         <button
@@ -88,94 +88,93 @@ export function KartaMaterialowa(p: KartaMaterialowaProps) {
               <th className="px-2.5 py-2 font-medium">Krok</th>
               <th className="px-2.5 py-2 font-medium">Operacja</th>
               <th className="px-2.5 py-2 font-medium">Gniazdo maszyn</th>
-              <th className="px-2.5 py-2 font-medium text-right">Stawka zł/h</th>
-              <th className="px-2.5 py-2 font-medium text-right">Uzbrojenie Tp-z min</th>
-              <th className="px-2.5 py-2 font-medium text-right">Cykl Tj min/szt.</th>
+              <th className="px-2.5 py-2 font-medium text-right">Stawka [zł/h]</th>
+              <th className="px-2.5 py-2 font-medium text-right">Tp-z [min]</th>
+              <th className="px-2.5 py-2 font-medium text-right">Tj [min/szt.]</th>
               <th className="px-2.5 py-2 font-medium text-right">Koszt/szt.</th>
               <th className="px-2 py-2" />
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
-            {p.routing.map((op) => {
-              const machCost = (op.cycleMin / 60) * op.ratePlnH
-              return (
-                <tr key={op.id} className="bg-card">
-                  <td className="px-2.5 py-2 font-mono text-muted-foreground">Op {op.stepNo}</td>
-                  <td className="px-2.5 py-2">
-                    <input
-                      type="text"
-                      value={op.name}
-                      onChange={(e) => updateOp(op.id, { name: e.target.value })}
-                      className="w-full min-w-[160px] rounded border border-input bg-background px-2 py-1 text-xs focus-visible:outline-2 focus-visible:outline-ring"
-                    />
-                  </td>
-                  <td className="px-2.5 py-2">
-                    <select
-                      value={op.workCenterId}
-                      onChange={(e) => {
-                        const wc = p.workCenters.find((w) => w.id === e.target.value)
-                        if (wc) updateOp(op.id, { workCenterId: wc.id, workCenterName: wc.name, ratePlnH: wc.ratePlnH })
-                      }}
-                      className="rounded border border-input bg-background px-2 py-1 text-xs focus-visible:outline-2 focus-visible:outline-ring"
+            {p.routing.map((op) => (
+              <tr key={op.id} className="bg-card">
+                <td className="px-2.5 py-2 font-mono text-muted-foreground">Op {op.stepNo}</td>
+                <td className="px-2.5 py-2">
+                  <input
+                    type="text"
+                    value={op.name}
+                    onChange={(e) => updateOp(op.id, { name: e.target.value })}
+                    className="w-full min-w-[160px] rounded border border-input bg-background px-2 py-1 text-xs focus-visible:outline-2 focus-visible:outline-ring"
+                  />
+                </td>
+                <td className="px-2.5 py-2">
+                  <select
+                    value={op.workCenterId}
+                    onChange={(e) => {
+                      const wc = p.workCenters.find((w) => w.id === e.target.value)
+                      if (wc) updateOp(op.id, { workCenterId: wc.id, workCenterName: wc.name, ratePlnH: wc.ratePlnH })
+                    }}
+                    className="rounded border border-input bg-background px-2 py-1 text-xs focus-visible:outline-2 focus-visible:outline-ring"
+                  >
+                    {p.workCenters.map((wc) => (
+                      <option key={wc.id} value={wc.id}>
+                        {wc.name}
+                      </option>
+                    ))}
+                  </select>
+                </td>
+                <td className="px-2.5 py-2 text-right">
+                  <input
+                    type="number"
+                    value={op.ratePlnH}
+                    onChange={(e) => updateOp(op.id, { ratePlnH: Math.max(0, Number(e.target.value) || 0) })}
+                    className="w-20 rounded border border-input bg-background px-2 py-1 text-right font-mono tabular-nums"
+                  />
+                </td>
+                <td className="px-2.5 py-2 text-right">
+                  <input
+                    type="number"
+                    value={op.setupMin}
+                    onChange={(e) => updateOp(op.id, { setupMin: Math.max(0, Number(e.target.value) || 0) })}
+                    className="w-18 rounded border border-input bg-background px-2 py-1 text-right font-mono tabular-nums"
+                  />
+                </td>
+                <td className="px-2.5 py-2 text-right">
+                  <input
+                    type="number"
+                    step="0.1"
+                    value={op.cycleMin}
+                    onChange={(e) => updateOp(op.id, { cycleMin: Math.max(0, Number(e.target.value) || 0) })}
+                    className="w-18 rounded border border-input bg-background px-2 py-1 text-right font-mono tabular-nums"
+                  />
+                </td>
+                <td className="px-2.5 py-2 text-right font-mono tabular-nums">
+                  {fmtPln((op.cycleMin / 60) * op.ratePlnH)}
+                </td>
+                <td className="px-2 py-2 text-right">
+                  {p.routing.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => p.setRouting(p.routing.filter((x) => x.id !== op.id))}
+                      aria-label="Usuń operację"
+                      className="rounded p-1 text-muted-foreground hover:text-destructive"
                     >
-                      {p.workCenters.map((wc) => (
-                        <option key={wc.id} value={wc.id}>
-                          {wc.name}
-                        </option>
-                      ))}
-                    </select>
-                  </td>
-                  <td className="px-2.5 py-2 text-right">
-                    <input
-                      type="number"
-                      value={op.ratePlnH}
-                      onChange={(e) => updateOp(op.id, { ratePlnH: Math.max(0, Number(e.target.value) || 0) })}
-                      className="w-20 rounded border border-input bg-background px-2 py-1 text-right font-mono tabular-nums focus-visible:outline-2 focus-visible:outline-ring"
-                    />
-                  </td>
-                  <td className="px-2.5 py-2 text-right">
-                    <input
-                      type="number"
-                      value={op.setupMin}
-                      onChange={(e) => updateOp(op.id, { setupMin: Math.max(0, Number(e.target.value) || 0) })}
-                      className="w-18 rounded border border-input bg-background px-2 py-1 text-right font-mono tabular-nums focus-visible:outline-2 focus-visible:outline-ring"
-                    />
-                  </td>
-                  <td className="px-2.5 py-2 text-right">
-                    <input
-                      type="number"
-                      step="0.1"
-                      value={op.cycleMin}
-                      onChange={(e) => updateOp(op.id, { cycleMin: Math.max(0, Number(e.target.value) || 0) })}
-                      className="w-18 rounded border border-input bg-background px-2 py-1 text-right font-mono tabular-nums focus-visible:outline-2 focus-visible:outline-ring"
-                    />
-                  </td>
-                  <td className="px-2.5 py-2 text-right font-mono tabular-nums">{fmtPln(machCost)}</td>
-                  <td className="px-2 py-2 text-right">
-                    {p.routing.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => p.setRouting(p.routing.filter((x) => x.id !== op.id))}
-                        aria-label="Usuń operację"
-                        className="rounded p-1 text-muted-foreground hover:text-destructive"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              )
-            })}
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
           </tbody>
         </table>
       </div>
 
-      {/* Remaining Karta Materiałowa Rows: Programming, Material, Cutting, Co-op, Assembly, Tools, Other */}
+      {/* Programming, Material, Co-op, Assembly & Tools */}
       <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-md border border-border bg-background p-3 space-y-2">
           <p className="text-xs font-semibold text-foreground">Programowanie CNC</p>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-muted-foreground">Czas min</span>
+            <span className="text-xs text-muted-foreground">Czas [min]</span>
             <input
               type="number"
               value={p.programmingMin}
@@ -203,14 +202,14 @@ export function KartaMaterialowa(p: KartaMaterialowaProps) {
               onChange={(e) => p.setRepeatOrder(e.target.checked)}
               className="rounded border-input accent-primary"
             />
-            <span>Powtórzenie z bazy — program 0 zł</span>
+            <span>Powtórzenie – program 0 zł</span>
           </label>
         </div>
 
         <div className="rounded-md border border-border bg-background p-3 space-y-2">
           <p className="text-xs font-semibold text-foreground">Materiał i cięcie</p>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-muted-foreground">Cena stali zł/kg</span>
+            <span className="text-xs text-muted-foreground">Cena stali [zł/kg]</span>
             <input
               type="number"
               step="0.5"
@@ -221,13 +220,13 @@ export function KartaMaterialowa(p: KartaMaterialowaProps) {
             />
           </div>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-muted-foreground">Koszt z przygotówki</span>
+            <span className="text-xs text-muted-foreground">Koszt przygotówki</span>
             <span className="font-mono text-xs font-semibold tabular-nums">
-              {p.freeIssue ? '0,00 zł (powierzony)' : fmtPln(p.grossMassKg * p.matRatePlnKg)}
+              {p.freeIssue ? '0,00 zł · powierzony' : fmtPln(p.grossMassKg * p.matRatePlnKg)}
             </span>
           </div>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-muted-foreground">Cięcie zł/szt.</span>
+            <span className="text-xs text-muted-foreground">Cięcie [zł/szt.]</span>
             <input
               type="number"
               step="0.5"
@@ -239,7 +238,7 @@ export function KartaMaterialowa(p: KartaMaterialowaProps) {
         </div>
 
         <div className="rounded-md border border-border bg-background p-3 space-y-2">
-          <p className="text-xs font-semibold text-foreground">Usługi zewnętrzne i kooperacja</p>
+          <p className="text-xs font-semibold text-foreground">Usługi zewnętrzne</p>
           <select
             value=""
             onChange={(e) => {
@@ -254,19 +253,19 @@ export function KartaMaterialowa(p: KartaMaterialowaProps) {
             <option value="">Wstaw z cennika kooperacji...</option>
             {p.coopServices.map((s) => (
               <option key={s.id} value={s.id}>
-                {s.name} — {fmtPl(s.price_pln, 2)} zł/{s.unit}
+                {s.name} – {fmtPl(s.price_pln, 2)} zł/{s.unit}
               </option>
             ))}
           </select>
           <input
             type="text"
-            placeholder="Opis: malowanie, cynk, hartowanie..."
+            placeholder="Malowanie, cynkowanie, hartowanie..."
             value={p.coopLabel}
             onChange={(e) => p.setCoopLabel(e.target.value)}
             className="w-full rounded border border-input bg-card px-2 py-1 text-xs"
           />
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-muted-foreground">Kooperacja zł/szt.</span>
+            <span className="text-xs text-muted-foreground">Kooperacja [zł/szt.]</span>
             <input
               type="number"
               step="1"
@@ -280,7 +279,7 @@ export function KartaMaterialowa(p: KartaMaterialowaProps) {
         <div className="rounded-md border border-border bg-background p-3 space-y-2">
           <p className="text-xs font-semibold text-foreground">Montaż, narzędzia i inne</p>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-muted-foreground">Montaż min/szt.</span>
+            <span className="text-xs text-muted-foreground">Montaż [min/szt.]</span>
             <input
               type="number"
               value={p.assemblyMin}
@@ -289,7 +288,7 @@ export function KartaMaterialowa(p: KartaMaterialowaProps) {
             />
           </div>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-muted-foreground">Narzędzia zł/szt.</span>
+            <span className="text-xs text-muted-foreground">Narzędzia [zł/szt.]</span>
             <input
               type="number"
               step="0.5"
@@ -299,7 +298,7 @@ export function KartaMaterialowa(p: KartaMaterialowaProps) {
             />
           </div>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-muted-foreground">Inne na partię zł</span>
+            <span className="text-xs text-muted-foreground">Inne na partię [zł]</span>
             <input
               type="number"
               step="5"
@@ -311,7 +310,7 @@ export function KartaMaterialowa(p: KartaMaterialowaProps) {
         </div>
       </div>
 
-      {/* Variable Pricing Convention Strip (Narzut vs Marża + Scrap + DHL) */}
+      {/* Pricing Convention Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-muted/40 p-3">
         <div className="flex flex-wrap items-center gap-3">
           <div className="inline-flex rounded-md border border-border bg-card p-0.5 text-xs">
@@ -340,7 +339,7 @@ export function KartaMaterialowa(p: KartaMaterialowaProps) {
           </div>
 
           <div className="flex items-center gap-1.5 text-xs">
-            <span className="text-muted-foreground">Stawka %</span>
+            <span className="text-muted-foreground">Stawka [%]</span>
             <input
               type="number"
               value={p.convention.ratePct}
@@ -355,7 +354,7 @@ export function KartaMaterialowa(p: KartaMaterialowaProps) {
           </div>
 
           <div className="flex items-center gap-1.5 text-xs">
-            <span className="text-muted-foreground">Braki %</span>
+            <span className="text-muted-foreground">Braki [%]</span>
             <input
               type="number"
               step="0.5"
@@ -380,68 +379,12 @@ export function KartaMaterialowa(p: KartaMaterialowaProps) {
         </label>
       </div>
 
-      {/* Quantity Tiers Pricing Table with Side-by-Side Comparison */}
-      <div className="overflow-x-auto rounded-md border border-border">
-        <table className="w-full text-left text-xs">
-          <thead className="border-b border-border bg-muted/50 text-muted-foreground">
-            <tr>
-              <th className="px-3 py-2 font-medium">Ilość szt.</th>
-              <th className="px-3 py-2 font-medium text-right">Tp-z + PROG / szt.</th>
-              <th className="px-3 py-2 font-medium text-right">Obróbka + materiał</th>
-              <th className="px-3 py-2 font-medium text-right">Koszt całk. / szt.</th>
-              <th className="px-3 py-2 font-medium text-right">DHL partia</th>
-              <th className="px-3 py-2 font-semibold text-right text-foreground">
-                Cena netto ({p.convention.pricingMode === 'narzut' ? 'narzut' : 'marża'})
-              </th>
-              <th className="px-3 py-2 font-medium text-right">
-                Porównanie ({p.convention.pricingMode === 'narzut' ? 'marża' : 'narzut'})
-              </th>
-              <th className="px-3 py-2 font-semibold text-right text-foreground">Wartość partii netto</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border font-mono tabular-nums">
-            {p.tierRows.map((row) => {
-              const isSelected = row.qty === p.selectedQty
-              return (
-                <tr
-                  key={row.qty}
-                  onClick={() => p.setSelectedQty(row.qty)}
-                  className={
-                    isSelected
-                      ? 'cursor-pointer bg-primary/10 font-semibold text-foreground'
-                      : 'cursor-pointer bg-card transition-colors hover:bg-muted/40'
-                  }
-                >
-                  <td className="px-3 py-2">{row.qty} szt.</td>
-                  <td className="px-3 py-2 text-right">{fmtPln(row.setupPerPcPln + row.progPerPcPln)}</td>
-                  <td className="px-3 py-2 text-right">
-                    {fmtPln(row.machPerPcPln + row.matPerPcPln + row.cuttingPerPcPln + row.coopPerPcPln + row.assemblyPerPcPln + row.scrapAdderPerPcPln)}
-                  </td>
-                  <td className="px-3 py-2 text-right">{fmtPln(row.costPerPcPln)}</td>
-                  <td className="px-3 py-2 text-right">{row.dhlBatchPln > 0 ? fmtPln(row.dhlBatchPln) : '—'}</td>
-                  <td className="px-3 py-2 text-right text-primary">{fmtPln(row.unitNetPln)}</td>
-                  <td className="px-3 py-2 text-right text-muted-foreground">{fmtPln(row.unitNetAltModePln)}</td>
-                  <td className="px-3 py-2 text-right">{fmtPln(row.totalNetPln)}</td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-      </div>
-
-      {activeTier && (
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-          <span>
-            Wybrany próg <strong className="text-foreground">{activeTier.qty} szt.</strong> · czas obróbki partii{' '}
-            <strong className="font-mono text-foreground">{fmtPl(activeTier.totalMachMin)} min</strong> + przezbrojenie{' '}
-            <strong className="font-mono text-foreground">{fmtPl(activeTier.totalSetupMin)} min</strong>
-          </span>
-          <span className="font-mono text-foreground">
-            Brutto z VAT {p.convention.vatPct}%: <strong>{fmtPln(activeTier.totalGrossPln)}</strong> (≈{' '}
-            {fmtPl(activeTier.totalNetPln / Math.max(0.1, p.convention.eurRate), 2)} EUR netto)
-          </span>
-        </div>
-      )}
+      <TierPricingTable
+        convention={p.convention}
+        tierRows={p.tierRows}
+        selectedQty={p.selectedQty}
+        setSelectedQty={p.setSelectedQty}
+      />
     </section>
   )
 }

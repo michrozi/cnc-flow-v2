@@ -24,7 +24,7 @@ function fileToBase64(file: File): Promise<string> {
 export function UploadPanel({
   title = 'Wgraj rysunki i zapytanie',
   buttonLabel = 'Odczytaj dokumentację i utwórz wycenę',
-  defaultClientCode = 'KTR-A',
+  defaultClientCode = '',
   onSubmitFiles,
 }: UploadPanelProps) {
   const inputRef = useRef<HTMLInputElement>(null)
@@ -36,8 +36,7 @@ export function UploadPanel({
   function addFiles(list: FileList | null) {
     if (!list) return
     setError(null)
-    const incoming = Array.from(list)
-    setSelected((prev) => [...prev, ...incoming])
+    setSelected((prev) => [...prev, ...Array.from(list)])
   }
 
   async function handleRun() {
@@ -48,7 +47,7 @@ export function UploadPanel({
       const encoded = await Promise.all(
         selected.map(async (file) => ({ name: file.name, b64: await fileToBase64(file) })),
       )
-      await onSubmitFiles({ clientCode: clientCode.trim() || 'KTR-NOWY', files: encoded })
+      await onSubmitFiles({ clientCode: clientCode.trim(), files: encoded })
       setSelected([])
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Błąd podczas odczytu plików.')
@@ -63,19 +62,20 @@ export function UploadPanel({
         <div>
           <h3 className="text-sm font-semibold text-foreground">{title}</h3>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Obsługiwane formaty: PDF, PNG, JPG, WEBP, STEP, STP, DXF, XLSX, CSV. Możesz wrzucić cały pakiet jednego detalu naraz.
+            Obsługiwane formaty: PDF, PNG, JPG, WEBP, STEP, STP, DXF, XLSX, CSV. Wgraj pojedynczy rysunek albo cały pakiet jednego detalu.
           </p>
         </div>
         <div className="flex items-center gap-2">
           <label className="text-xs text-muted-foreground" htmlFor="upload-client-code">
-            Kod klienta
+            Klient z CRM
           </label>
           <input
             id="upload-client-code"
             type="text"
+            placeholder="Przypisz z CRM np. KTR-A"
             value={clientCode}
             onChange={(e) => setClientCode(e.target.value)}
-            className="w-28 rounded-md border border-input bg-background px-2.5 py-1 text-xs font-mono text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+            className="w-44 rounded-md border border-input bg-background px-2.5 py-1 text-xs font-mono text-foreground focus-visible:outline-2 focus-visible:outline-ring"
           />
         </div>
       </div>
@@ -101,7 +101,7 @@ export function UploadPanel({
           <FileUp className="h-5 w-5 text-primary" />
         </div>
         <p className="mt-2 text-xs text-foreground">
-          Upuść rysunek 2D, zdjęcie, model STEP, plik DXF lub arkusz RFQ
+          Upuść rysunek 2D, zdjęcie, model STEP, plik DXF lub arkusz zapytania
         </p>
         <button
           type="button"

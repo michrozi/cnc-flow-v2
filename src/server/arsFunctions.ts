@@ -16,15 +16,12 @@ import {
   loadPlannerOrders,
   loadTimeEvents,
   loadWorkCenters,
+  notifyGhlWebhook,
   safeJson,
 } from './arsDb'
 
 function getDb(): D1Database {
   return (env as any).DB as D1Database
-}
-
-function getExtractorUrl(): string {
-  return ((env as any).EXTRACTOR_URL as string) || 'http://127.0.0.1:8799'
 }
 
 // ---------- 1. PULPIT (CONTROL PANEL) ----------
@@ -70,7 +67,6 @@ export const updateInquiryStage = createServerFn({ method: 'POST' })
       .bind(stage, outcome, outcomeNote, followupAt, data.id)
       .run()
 
-    // If marked Wygrane and has a quote, auto-create Phase 2 Work Order if not already created
     if (stage === 'wygrane' && row.quote_id) {
       const existing = await db.prepare('SELECT id FROM ars_work_orders WHERE quote_id = ?').bind(row.quote_id).first()
       if (!existing) {
@@ -86,12 +82,13 @@ export const updateInquiryStage = createServerFn({ method: 'POST' })
           await db
             .prepare(`INSERT INTO ars_work_orders (id, quote_id, part_id, article, title, client_code, material, work_center_type, machine_code, priority, qty, setup_min, prog_min, cycle_min, due_days, steel_lead_days, coop_days, unit_price_pln, status, created_at)
               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 25, ?, ?, ?, ?, ?, 7, 0, 0, 'w_kolejce', ?)`)
-            .bind(woId, quote.id, part.id, part.article, part.title, part.client_code, part.material || 'S355', wcType, machineCode, quote.selected_qty, setupMin, quote.programming_min, cycleMin, quote.lead_days, new Date().toISOString())
+            .bind(woId, quote.id, part.id, part.article, part.title, part.client_code || '', part.material || '', wcType, machineCode, quote.selected_qty, setupMin, quote.programming_min, cycleMin, quote.lead_days, new Date().toISOString())
             .run()
         }
       }
     }
 
+    await notifyGhlWebhook(db, 'inquiry.updated', { id: data.id, stage, outcome, outcomeNote })
     return { ok: true }
   })
 
@@ -111,7 +108,7 @@ export const createSegmentedInquiry = createServerFn({ method: 'POST' })
     await db
       .prepare(`INSERT INTO ars_inquiries (id, client_code, subject, body_summary, received_at, category, stage, due_quote_at, followup_at, outcome, outcome_note)
         VALUES (?, ?, ?, ?, ?, ?, 'nowe', '2026-11-30', '2026-12-03', 'w_toku', ?)`)
-      .bind(id, data.clientCode || 'KTR-NOWY', data.subject, data.body, now, category, `Automatyczna segmentacja: ${category}`)
+      .bind(id, data.clientCode.trim(), data.subject, data.body, now, category, `Automatyczna segmentacja: ${category}`)
       .run()
     return { id, category }
   })
@@ -126,6 +123,7 @@ export const launchReactivationCampaign = createServerFn({ method: 'POST' })
       .prepare("UPDATE ars_campaigns SET sent_count = sent_count + 3, status = 'wyslana', last_sent_at = ?, subject_template = COALESCE(?, subject_template), body_template = COALESCE(?, body_template) WHERE id = ?")
       .bind(today, data.subject ?? null, data.body ?? null, data.id)
       .run()
+    await notifyGhlWebhook(db, 'campaign.launched', { campaignId: data.id, sentAt: today })
     return { ok: true, sentAt: today }
   })
 
@@ -149,10 +147,10 @@ export const extractAndCreateQuote = createServerFn({ method: 'POST' })
     const db = getDb()
     await ensureArsDb(db)
 
-    const extracted = await callPythonExtractor(getExtractorUrl(), data.files, data.clientCode || 'KTR-NOWY')
+    const cleanClient = data.clientCode.trim()
+    const extracted = await callPythonExtractor(env as any, data.files, cleanClient)
     const now = new Date().toISOString()
 
-    // Save first redacted preview PNG in D1 so it displays cleanly in /wycena and /realizacje
     let previewUrl: string | null = null
     if (extracted.previews && extracted.previews.length > 0) {
       const prevId = `PRV-${Date.now()}-${Math.floor(Math.random() * 999)}`
@@ -166,11 +164,12 @@ export const extractAndCreateQuote = createServerFn({ method: 'POST' })
     const f = extracted.fields || {}
     const article = String(f.article_number?.value || f.drawing_number?.value || data.files[0]?.name.replace(/\.[^.]+$/, '') || 'NOWY-DETAL')
     const title = String(f.title?.value || f.rfq_description?.value || `Detal ${article}`)
-    const partClass = String(extracted.part_class || 'blacha')
+    // ZERO silent defaults: keep partClass empty and netKg null if extractor did not read them!
+    const partClass = extracted.part_class ? String(extracted.part_class) : ''
     const material = f.material?.value ? String(f.material.value) : null
     const matRow = material ? await db.prepare('SELECT family, pln_kg FROM ars_materials WHERE code = ?').bind(material).first<any>() : null
-    const materialFamily = matRow?.family || 'konstrukcyjna'
-    const matRate = matRow ? Number(matRow.pln_kg) : 8.5
+    const materialFamily = matRow?.family || ''
+    const matRate = matRow ? Number(matRow.pln_kg) : 0
 
     const netKg = f.net_mass_kg?.value !== undefined ? Number(f.net_mass_kg.value) : null
     const grossKg = extracted.blank?.gross_mass_kg !== undefined && extracted.blank?.gross_mass_kg !== null ? Number(extracted.blank.gross_mass_kg) : netKg
@@ -188,7 +187,7 @@ export const extractAndCreateQuote = createServerFn({ method: 'POST' })
         partId,
         article,
         title,
-        data.clientCode || 'KTR-NOWY',
+        cleanClient,
         partClass,
         material,
         materialFamily,
@@ -217,15 +216,15 @@ export const extractAndCreateQuote = createServerFn({ method: 'POST' })
           partId,
           article,
           title,
-          data.clientCode || 'KTR-NOWY',
-          partClass,
+          cleanClient,
+          partClass || 'nieokreslony',
           material || 'Brak',
-          materialFamily,
-          fin.summary || 'Uzupełnij wymiary',
-          Number(fin.developed_length_mm || fin.length_mm || fin.outer_dia_mm || 100),
-          Number(fin.width_mm || fin.outer_dia_mm || 50),
-          Number(fin.thickness_mm || fin.wall_mm || 5),
-          netKg || 0.5,
+          materialFamily || 'nieokreslona',
+          fin.summary || 'Uzupełnij wymiary z rysunku',
+          Number(fin.developed_length_mm || fin.length_mm || fin.outer_dia_mm || 0),
+          Number(fin.width_mm || fin.outer_dia_mm || 0),
+          Number(fin.thickness_mm || fin.wall_mm || 0),
+          netKg ?? 0,
           Number(fin.holes_count || 0),
           Number(fin.bends_count || 0),
           previewUrl,
@@ -235,7 +234,6 @@ export const extractAndCreateQuote = createServerFn({ method: 'POST' })
       return { partId, jobId, quoteId: null, extracted }
     }
 
-    // Create Quote pre-populated from explainable historical match suggestion!
     const [workCenters, jobs, conv] = await Promise.all([loadWorkCenters(db), loadHistoricalJobs(db), loadConvention(db)])
     const fin = extracted.finished || {}
     const { suggestion } = matchHistoricalJobs(
@@ -243,10 +241,10 @@ export const extractAndCreateQuote = createServerFn({ method: 'POST' })
         partClass,
         material: material || '',
         materialFamily,
-        mainDimMm: Number(fin.developed_length_mm || fin.length_mm || fin.outer_dia_mm || 100),
-        secondDimMm: Number(fin.width_mm || fin.outer_dia_mm || 50),
-        thicknessOrWallMm: Number(fin.thickness_mm || fin.wall_mm || 5),
-        netMassKg: netKg || 0.5,
+        mainDimMm: Number(fin.developed_length_mm || fin.length_mm || fin.outer_dia_mm || 0),
+        secondDimMm: Number(fin.width_mm || fin.outer_dia_mm || 0),
+        thicknessOrWallMm: Number(fin.thickness_mm || fin.wall_mm || 0),
+        netMassKg: netKg ?? 0,
         holesCount: Number(fin.holes_count || 0),
         bendsCount: Number(fin.bends_count || 0),
       },
@@ -284,7 +282,7 @@ export const extractAndCreateQuote = createServerFn({ method: 'POST' })
       await db
         .prepare(`INSERT INTO ars_inquiries (id, client_code, subject, body_summary, received_at, category, stage, due_quote_at, followup_at, outcome, outcome_note, part_id, quote_id)
           VALUES (?, ?, ?, ?, ?, 'zapytanie', 'wycena', '2026-11-30', '2026-12-04', 'w_toku', 'Utworzono z wgranych plików dokumentacji', ?, ?)`)
-        .bind(inquiryId, data.clientCode || 'KTR-NOWY', `Wycena ${article} — ${title}`, `Pliki: ${data.files.map((x) => x.name).join(', ')}`, now.slice(0, 16).replace('T', ' '), partId, quoteId)
+        .bind(inquiryId, cleanClient, `Wycena ${article} – ${title}`, `Pliki: ${data.files.map((x) => x.name).join(', ')}`, now.slice(0, 16).replace('T', ' '), partId, quoteId)
         .run()
     } else {
       await db.prepare('UPDATE ars_inquiries SET part_id = ?, quote_id = ?, stage = ? WHERE id = ?').bind(partId, quoteId, 'wycena', inquiryId).run()
@@ -315,6 +313,8 @@ export const saveQuoteState = createServerFn({ method: 'POST' })
     (d: {
       quoteId: string
       partId: string
+      clientCode?: string
+      partClass?: string
       material?: string | null
       finished?: Record<string, any>
       blank?: Record<string, any>
@@ -339,24 +339,25 @@ export const saveQuoteState = createServerFn({ method: 'POST' })
     await ensureArsDb(db)
     const now = new Date().toISOString()
 
-    if (data.finished || data.blank || data.material !== undefined) {
-      const part = await db.prepare('SELECT * FROM ars_parts WHERE id = ?').bind(data.partId).first<any>()
-      if (part) {
-        const flags = safeJson<Record<string, string>>(part.source_flags_json, {})
-        if (data.material !== part.material) flags.material = 'recznie'
-        await db
-          .prepare('UPDATE ars_parts SET material = ?, finished_json = ?, blank_json = ?, net_kg = ?, gross_kg = ?, source_flags_json = ? WHERE id = ?')
-          .bind(
-            data.material ?? part.material,
-            JSON.stringify(data.finished ?? safeJson(part.finished_json, {})),
-            JSON.stringify(data.blank ?? safeJson(part.blank_json, {})),
-            data.netKg ?? part.net_kg,
-            data.grossKg ?? part.gross_kg,
-            JSON.stringify(flags),
-            data.partId,
-          )
-          .run()
-      }
+    const part = await db.prepare('SELECT * FROM ars_parts WHERE id = ?').bind(data.partId).first<any>()
+    if (part) {
+      const flags = safeJson<Record<string, string>>(part.source_flags_json, {})
+      if (data.material !== undefined && data.material !== part.material) flags.material = 'recznie'
+      if (data.partClass !== undefined && data.partClass !== part.part_class) flags.part_class = 'recznie'
+      await db
+        .prepare('UPDATE ars_parts SET client_code = ?, part_class = ?, material = ?, finished_json = ?, blank_json = ?, net_kg = ?, gross_kg = ?, source_flags_json = ? WHERE id = ?')
+        .bind(
+          data.clientCode !== undefined ? data.clientCode : part.client_code,
+          data.partClass !== undefined ? data.partClass : part.part_class,
+          data.material !== undefined ? data.material : part.material,
+          JSON.stringify(data.finished ?? safeJson(part.finished_json, {})),
+          JSON.stringify(data.blank ?? safeJson(part.blank_json, {})),
+          data.netKg !== undefined ? data.netKg : part.net_kg,
+          data.grossKg !== undefined ? data.grossKg : part.gross_kg,
+          JSON.stringify(flags),
+          data.partId,
+        )
+        .run()
     }
 
     const sentAt = data.status === 'wyslana' ? now : null
@@ -387,6 +388,12 @@ export const saveQuoteState = createServerFn({ method: 'POST' })
         const nextStage = data.status === 'wyslana' ? 'wyslane' : 'do_akceptacji'
         await db.prepare('UPDATE ars_inquiries SET stage = ? WHERE id = ?').bind(nextStage, q.inquiry_id).run()
       }
+      await notifyGhlWebhook(db, data.status === 'wyslana' ? 'quote.sent' : 'quote.pending_approval', {
+        quoteId: data.quoteId,
+        clientCode: data.clientCode,
+        selectedQty: data.selectedQty,
+        leadDays: data.leadDays,
+      })
     }
 
     return { ok: true, updatedAt: now }
@@ -399,23 +406,30 @@ export const fetchCatalogJobs = createServerFn({ method: 'GET' }).handler(async 
   return loadHistoricalJobs(db)
 })
 
-// ---------- 5. USTAWIENIA (EDITABLE MACHINES, MATERIALS, CO-OP, CONVENTION) ----------
+// ---------- 5. USTAWIENIA (EDITABLE MACHINES, MATERIALS, CO-OP, CONVENTION, GHL WEBHOOK) ----------
 export const fetchSettings = createServerFn({ method: 'GET' }).handler(async () => {
   const db = getDb()
   await ensureArsDb(db)
-  const [workCenters, materialsRes, coopRes, convention] = await Promise.all([
+  const [workCenters, materialsRes, coopRes, convention, ghlRow] = await Promise.all([
     loadWorkCenters(db),
     db.prepare('SELECT * FROM ars_materials ORDER BY code').all<any>(),
     db.prepare('SELECT * FROM ars_coop_services ORDER BY id').all<any>(),
     loadConvention(db),
+    db.prepare("SELECT val_json FROM ars_settings WHERE key = 'ghl_webhook_url'").first<{ val_json: string }>(),
   ])
-  return { workCenters, materials: materialsRes.results || [], coopServices: coopRes.results || [], convention }
+  return {
+    workCenters,
+    materials: materialsRes.results || [],
+    coopServices: coopRes.results || [],
+    convention,
+    ghlWebhookUrl: safeJson<string>(ghlRow?.val_json, ''),
+  }
 })
 
 export const saveSettingsMutation = createServerFn({ method: 'POST' })
   .validator(
     (d: {
-      action: 'convention' | 'upsert_wc' | 'delete_wc' | 'upsert_material' | 'upsert_coop' | 'reset_demo'
+      action: 'convention' | 'ghl_webhook' | 'upsert_wc' | 'delete_wc' | 'upsert_material' | 'upsert_coop' | 'reset_demo'
       payload?: any
     }) => d,
   )
@@ -430,6 +444,8 @@ export const saveSettingsMutation = createServerFn({ method: 'POST' })
     }
     if (data.action === 'convention') {
       await db.prepare("INSERT OR REPLACE INTO ars_settings (key, val_json, updated_at) VALUES ('convention', ?, ?)").bind(JSON.stringify(data.payload), now).run()
+    } else if (data.action === 'ghl_webhook') {
+      await db.prepare("INSERT OR REPLACE INTO ars_settings (key, val_json, updated_at) VALUES ('ghl_webhook_url', ?, ?)").bind(JSON.stringify(String(data.payload || '')), now).run()
     } else if (data.action === 'upsert_wc') {
       const w = data.payload
       await db

@@ -141,7 +141,7 @@ export const SEED_PARTS = [
     material_family: 'konstrukcyjna',
     finished_json: JSON.stringify({
       part_class: 'konstrukcja_spawana',
-      summary: 'Konstrukcja spawana 1515 × 1250 mm · wykaz części: 17 poz. · malowanie RAL 5018',
+      summary: 'Konstrukcja spawana – wykaz części: 17 poz. · 1515 × 1250 mm · RAL 5018',
       length_mm: 1515,
       width_mm: 1250,
       bends_count: 18,

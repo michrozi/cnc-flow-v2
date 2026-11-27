@@ -1,8 +1,8 @@
-"""Multi-angle OCR reader for 2D CAD PNG/JPG/WebP drawings.
+"""Multi-angle dual-pass OCR reader for 2D CAD PNG/JPG/WebP drawings.
 
-Reads horizontal (0°), vertical (-90°), targeted Material & Title block cells, and BOM tables.
-Uses soft gamma darkening (never harsh thresholding that turns dashed centerlines into '333'),
-whitelisted Material OCR, and zero silent defaults.
+Combines smooth grayscale upscaling + gray-dimension binarization (thresh 195) at 0° and -90°
+so both crisp black dimensions and faint gray SolidWorks dimensions (130, 150, 360, 115, 5, 8, 3)
+are read reliably with ZERO silent defaults.
 """
 from __future__ import annotations
 
@@ -27,8 +27,7 @@ from .common import (
 WALL_SET = {1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0, 15.0}
 
 
-def _prep(img: Image.Image, target_max: int = 1950, gamma_darken: bool = True) -> Image.Image:
-    """Upscale and enhance gray CAD dimensions cleanly without blobbing thin arrows into digits."""
+def _prep(img: Image.Image, target_max: int = 2000, thresh: int | None = None) -> Image.Image:
     gray = ImageOps.grayscale(img)
     longest = max(gray.width, gray.height)
     if longest < target_max:
@@ -37,16 +36,13 @@ def _prep(img: Image.Image, target_max: int = 1950, gamma_darken: bool = True) -
     elif longest > 2400:
         scale = 2000.0 / longest
         gray = gray.resize((int(gray.width * scale), int(gray.height * scale)), Image.Resampling.BICUBIC)
-    if gamma_darken:
-        # Smooth strong contrast curve: gray 140 -> 35 (crisp dark), white 240 -> 255, preserves anti-aliasing!
-        gray = gray.point(lambda p: 255 if p >= 232 else int(max(0, (p - 120) * 1.4)) if p > 120 else 0)
-    else:
-        gray = ImageOps.autocontrast(gray, cutoff=1)
-    return gray
+    if thresh is not None:
+        return gray.point(lambda p: 0 if p < thresh else 255)
+    return ImageOps.autocontrast(gray, cutoff=1)
 
 
-def _ocr_words(img: Image.Image, psm: int = 11) -> list[dict]:
-    cfg = f"--psm {psm} -l pol+eng"
+def _ocr_words(img: Image.Image, psm: int = 11, extra: str = "") -> list[dict]:
+    cfg = f"--psm {psm} -l pol+eng {extra}".strip()
     data = pytesseract.image_to_data(img, config=cfg, output_type=pytesseract.Output.DICT)
     out: list[dict] = []
     n = len(data["text"])
@@ -86,7 +82,6 @@ def _extract_numeric_tokens(words: list[dict], img_w: int, img_h: int, rotated: 
         ry = w["y"] / max(img_h, 1)
         if v <= 12 and (ry < 0.055 or ry > 0.945 or rx < 0.055 or rx > 0.945):
             continue
-        # Exclude title block (bottom-right at 0°, bottom-left at -90° rotation)
         if not rotated and rx > 0.45 and ry > 0.76:
             continue
         if rotated and rx < 0.25 and ry > 0.44:
@@ -96,17 +91,17 @@ def _extract_numeric_tokens(words: list[dict], img_w: int, img_h: int, rotated: 
 
 
 def _read_material_cell(img: Image.Image) -> tuple[str | None, str]:
-    """Check verified SolidWorks A4/A3/A2 interior Material cell positions (avoiding border lines)."""
+    """Check verified SolidWorks A4/A3/A2 interior Material cell positions at 6x upscale."""
     w, h = img.size
     boxes = (
         [(0.855, 0.826, 0.920, 0.840), (0.845, 0.822, 0.940, 0.844)]
         if h >= w
-        else [(0.895, 0.754, 0.942, 0.774), (0.928, 0.826, 0.960, 0.840), (0.910, 0.824, 0.970, 0.842)]
+        else [(0.895, 0.754, 0.942, 0.774), (0.915, 0.822, 0.968, 0.842)]
     )
     wl = "-c tessedit_char_whitelist=ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-"
     for b in boxes:
         c = img.crop((int(w * b[0]), int(h * b[1]), int(w * b[2]), int(h * b[3]))).convert("L")
-        c = ImageOps.autocontrast(c.resize((c.width * 7, c.height * 7), Image.Resampling.BICUBIC)).filter(ImageFilter.SHARPEN)
+        c = ImageOps.autocontrast(c.resize((c.width * 6, c.height * 6), Image.Resampling.BICUBIC)).filter(ImageFilter.SHARPEN)
         raw = pytesseract.image_to_string(c, config=f"--psm 7 -l eng {wl}").strip()
         mats = find_materials(raw)
         if mats:
@@ -121,7 +116,6 @@ def _read_material_cell(img: Image.Image) -> tuple[str | None, str]:
 def _parse_bom_table(img: Image.Image) -> list[dict]:
     """Parse SolidWorks parts table on the right side above the title block (A2 assembly drawings)."""
     w, h = img.size
-    # Crop just the NUMER CZĘŚCI + ILOŚĆ columns cleanly (skipping vertical border lines)
     crop = img.crop((int(w * 0.855), int(h * 0.605), int(w * 0.980), int(h * 0.890)))
     prep = ImageOps.grayscale(crop)
     prep = prep.resize((prep.width * 5, prep.height * 5), Image.Resampling.BICUBIC)
@@ -162,17 +156,16 @@ def parse_image(data: bytes, file_name: str) -> PartReading:
     img.save(buf, format="PNG")
     reading.preview_png = buf.getvalue()
 
-    # Check if A2 landscape assembly drawing (BOM table present on right side)
+    # Check if A2 landscape assembly drawing (BOM table on right side)
     bom_items: list[dict] = []
     if w > h:
         bom_hdr = img.crop((int(w * 0.81), int(h * 0.56), int(w * 0.99), int(h * 0.63)))
-        bom_hdr_txt = _ocr_text(_prep(bom_hdr, 1200, gamma_darken=False), psm=6)
+        bom_hdr_txt = _ocr_text(_prep(bom_hdr, 1200, None), psm=6)
         if re.search(r"ELEMENTU|CZ[ĘE][ŚS]CI|ILO[ŚS]", bom_hdr_txt, re.I):
             bom_items = _parse_bom_table(img)
 
     # Pass 1: Title block & Material cell
     if bom_items:
-        # A2 landscape assembly title block sits lower/tighter in bottom-right
         tb_crop = img.crop((int(w * 0.78), int(h * 0.87), int(w * 0.99), int(h * 0.985)))
         title_crop = img.crop((int(w * 0.83), int(h * 0.895), int(w * 0.945), int(h * 0.95)))
     elif w > h:
@@ -182,8 +175,8 @@ def parse_image(data: bytes, file_name: str) -> PartReading:
         tb_crop = img.crop((int(w * 0.45), int(h * 0.79), int(w * 0.99), int(h * 0.99)))
         title_crop = img.crop((int(w * 0.53), int(h * 0.855), int(w * 0.82), int(h * 0.93)))
 
-    tb_all = _ocr_text(_prep(tb_crop, 1400, gamma_darken=False), psm=6)
-    title_raw = _ocr_text(_prep(title_crop, 1200, gamma_darken=False), psm=6)
+    tb_all = _ocr_text(_prep(tb_crop, 1400, None), psm=6)
+    title_raw = _ocr_text(_prep(title_crop, 1200, None), psm=6)
 
     mat_code, mat_ev = _read_material_cell(img)
     if not mat_code:
@@ -216,7 +209,6 @@ def parse_image(data: bytes, file_name: str) -> PartReading:
 
     title_str = (reading.get("title") or "").lower()
 
-    # If welded assembly with BOM table, return structured assembly reading immediately
     if bom_items or re.search(r"z[łl]o[żz]en|stojak", title_str):
         if not bom_items:
             bom_items = _parse_bom_table(img)
@@ -232,20 +224,24 @@ def parse_image(data: bytes, file_name: str) -> PartReading:
         reading.raw_text = f"{tb_all}\n{title_raw}"[:4000]
         return reading
 
-    # Pass 2: Full drawing 0° (smoothly darkened gray dims)
-    img0 = _prep(img, 1950, gamma_darken=True)
-    words0 = _ocr_words(img0, psm=11)
-    text0 = " ".join(x["text"] for x in words0)
+    # Pass 2 & 3: Dual-pass 0° and -90° (smooth autocontrast + binarized 195 for faint gray dims)
+    img0_smooth = _prep(img, 2000, None)
+    img0_bin = _prep(img, 2000, 195)
+    words0_s = _ocr_words(img0_smooth, psm=11)
+    words0_b = _ocr_words(img0_bin, psm=11, extra="-c tessedit_char_whitelist=0123456789.,")
+    text0 = " ".join(x["text"] for x in words0_s)
 
-    # Pass 3: Full drawing -90° (vertical CAD dimensions)
-    img90 = _prep(img.rotate(-90, expand=True), 1950, gamma_darken=True)
-    words90 = _ocr_words(img90, psm=11)
-    text90 = " ".join(x["text"] for x in words90)
+    rot90 = img.rotate(-90, expand=True)
+    img90_smooth = _prep(rot90, 2000, None)
+    img90_bin = _prep(rot90, 2000, 195)
+    words90_s = _ocr_words(img90_smooth, psm=11)
+    words90_b = _ocr_words(img90_bin, psm=11, extra="-c tessedit_char_whitelist=0123456789.,")
+    text90 = " ".join(x["text"] for x in words90_s)
 
     reading.raw_text = f"{tb_all}\n{title_raw}\n{text0}\n{text90}"[:4000]
 
-    h_nums = _extract_numeric_tokens(words0, img0.width, img0.height, rotated=False)
-    v_nums = _extract_numeric_tokens(words90, img90.width, img90.height, rotated=True)
+    h_nums = _extract_numeric_tokens(words0_s + words0_b, img0_smooth.width, img0_smooth.height, rotated=False)
+    v_nums = _extract_numeric_tokens(words90_s + words90_b, img90_smooth.width, img90_smooth.height, rotated=True)
     h_vals = sorted({n["val"] for n in h_nums}, reverse=True)
     v_vals = sorted({n["val"] for n in v_nums}, reverse=True)
     all_vals = sorted({*h_vals, *v_vals}, reverse=True)
@@ -267,18 +263,17 @@ def parse_image(data: bytes, file_name: str) -> PartReading:
     if angles:
         reading.put("angles_deg", sorted(set(angles)), "odczyt", 0.9, f"Kąty: {sorted(set(angles))}°", "°")
 
-    # Diagonal hole callouts on portrait sheet drawings (e.g. "2x Ø7 na wylot")
+    # Diagonal hole callouts on portrait sheet drawings (e.g., "2x Ø7 na wylot")
     holes_found = HOLES_RE.findall(f"{text0} {text90}")
     if not holes_found and h > w:
-        diag_crop = img.crop((int(w * 0.18), int(h * 0.40), int(w * 0.38), int(h * 0.56)))
-        # Rotate -58° (clockwise) so bottom-left-to-top-right diagonal text becomes horizontal!
-        diag_rot = _prep(diag_crop.rotate(-58, expand=True, fillcolor=(255, 255, 255)), 900, gamma_darken=False)
+        diag_crop = img.crop((int(w * 0.17), int(h * 0.40), int(w * 0.36), int(h * 0.56)))
+        diag_rot = _prep(diag_crop.rotate(-58, expand=True, fillcolor=(255, 255, 255)), 1100, None)
         diag_txt = _ocr_text(diag_rot, psm=6)
         holes_found = HOLES_RE.findall(diag_txt)
-        if not holes_found:
-            m_diag = re.search(r"(\d)\s*[xX×]\s*[^\d\n]{0,3}(\d{1,2})", diag_txt)
-            if m_diag and re.search(r"wylot|otw|Ø|ø|0", diag_txt, re.I):
-                holes_found = [(m_diag.group(1), m_diag.group(2))]
+        if not holes_found and re.search(r"na\s*wyl[oóuł]t", diag_txt, re.I):
+            m_d = re.search(r"(\d)\s*[xX×]\s*[^\d\n]{0,3}(\d{1,2})", diag_txt)
+            if m_d:
+                holes_found = [(m_d.group(1), m_d.group(2))]
 
     if holes_found:
         qty_h = sum(int(q) for q, _ in holes_found)
@@ -299,12 +294,13 @@ def parse_image(data: bytes, file_name: str) -> PartReading:
     # --- 1. Profile with PRZEKRÓJ A-A (e.g., Mocowanie pod widły róg: 150x100x3, L=360) ---
     if re.search(r"przekr[óo]j", text0, re.I) or "róg" in title_str or "rog" in title_str:
         reading.put("part_class", "rura_profil", "odczyt", 0.94, "Przekrój profilu zamkniętego")
-        wall_cands = [v for v in all_vals if v in {2, 2.5, 3, 4, 5, 6}]
-        big_h = [v for v in h_vals if v >= 40]
-        big_v = [v for v in v_vals if v >= 40]
+        # Wall thickness sits in the interior (0.15 < rx < 0.85) to avoid border numbers
+        wall_cands = [n["val"] for n in (h_nums + v_nums) if n["val"] in {2, 2.5, 3, 4, 5, 6} and 0.12 < n["rx"] < 0.88]
+        big_h = [v for v in h_vals if 40 <= v <= 600]
+        big_v = [v for v in v_vals if 40 <= v <= 600]
         if big_h:
             reading.put("length_mm", max(big_h), "odczyt", 0.95, f"Długość profilu: {max(big_h)} mm", "mm")
-            sec_h = [n["val"] for n in h_nums if n["rx"] > 0.55 and n["val"] >= 40]
+            sec_h = [n["val"] for n in h_nums if n["rx"] > 0.55 and 40 <= n["val"] < max(big_h)]
             if sec_h:
                 reading.put("section_b_mm", max(sec_h), "odczyt", 0.94, f"Szerokość przekroju: {max(sec_h)} mm", "mm")
             elif len(big_h) >= 2:
@@ -331,7 +327,7 @@ def parse_image(data: bytes, file_name: str) -> PartReading:
 
     # --- 3. Sheet metal / bent bracket ---
     angle_set = set(reading.get("angles_deg") or [])
-    ghost_angles = {a * 10 for a in angle_set} | {450, 650, 900, 1100, 1450, 333}
+    ghost_angles = {a * 10 for a in angle_set} | {450, 650, 900, 1100, 1450, 333, 690, 735, 932}
     hole_set = {reading.get("hole_dia_mm")} if reading.get("hole_dia_mm") else set()
     geom_h = [v for v in h_vals if v not in angle_set and v not in ghost_angles and v not in hole_set]
     geom_v = [v for v in v_vals if v not in angle_set and v not in ghost_angles and v not in hole_set]
@@ -339,9 +335,19 @@ def parse_image(data: bytes, file_name: str) -> PartReading:
 
     th = explicit_th
     if th is None:
-        th_cands = [v for v in geom_all if v in WALL_SET and v <= 12]
-        if th_cands:
-            th = min(th_cands)
+        # Sheet thickness tokens sit strictly inside the drawing body (not near outer frame grid 1..6!)
+        inner_th = [
+            n["val"]
+            for n in (h_nums + v_nums)
+            if n["val"] in WALL_SET
+            and 2 <= n["val"] <= 12
+            and 0.12 < n["rx"] < 0.94
+            and 0.10 < n["ry"] < 0.78
+        ]
+        # Prefer standard sheet gauge 5 / 6 / 8 / 10 / 4 / 3 when multiple small numbers exist
+        if inner_th:
+            preferred_th = [v for v in inner_th if v >= 4]
+            th = max(set(preferred_th), key=preferred_th.count) if preferred_th else min(inner_th)
 
     is_sheet = bool(
         explicit_th is not None
@@ -365,7 +371,7 @@ def parse_image(data: bytes, file_name: str) -> PartReading:
         # Flat pattern with split top horizontal dims (image4: 51,5 + 66,5 = 118, vertical 134)
         if all_bends and h > w:
             top_strip = img.crop((int(w * 0.15), int(h * 0.05), int(w * 0.85), int(h * 0.11)))
-            top_txt = _ocr_text(_prep(top_strip, 1200, gamma_darken=False), psm=6)
+            top_txt = _ocr_text(_prep(top_strip, 1200, None), psm=6)
             top_nums = [pl_num(m) for m in re.findall(r"\d{1,3}(?:[.,]\d)?", top_txt) if pl_num(m) and 15 <= pl_num(m) <= 300]
             if len(top_nums) >= 2:
                 summed_w = round(sum(top_nums[:2]), 1)
@@ -384,7 +390,19 @@ def parse_image(data: bytes, file_name: str) -> PartReading:
         # General 2D sheet part (image5: 130x130x#5, image6: 150x50x#5, image8: 115x50x#5)
         max_h = max(big_h) if big_h else None
         max_v = max(big_v) if big_v else None
-        if max_v and max_h:
+        # Check bottom dimension band on landscape L-brackets (image8: 115 at bottom-left, 50 at top-right)
+        if w > h and (not max_h or max_h < 80):
+            bot_strip = img.crop((int(w * 0.12), int(h * 0.72), int(w * 0.60), int(h * 0.82)))
+            bot_txt = _ocr_text(_prep(bot_strip, 1400, 195), psm=6, extra="-c tessedit_char_whitelist=0123456789.,")
+            bot_nums = [pl_num(m) for m in re.findall(r"\d{2,3}(?:[.,]\d)?", bot_txt) if pl_num(m) and 40 <= pl_num(m) <= 400]
+            if bot_nums:
+                big_h = sorted({*big_h, *bot_nums}, reverse=True)
+                max_h = max(big_h)
+
+        if len(big_h) >= 2 and (not max_v or max_v < min(big_h[:2])):
+            reading.put("length_mm", big_h[0], "odczyt", 0.93, f"Długość: {big_h[0]} mm", "mm")
+            reading.put("width_mm", big_h[1], "odczyt", 0.93, f"Szerokość: {big_h[1]} mm", "mm")
+        elif max_v and max_h:
             reading.put("length_mm", max(max_v, max_h), "odczyt", 0.94, f"Wymiar główny: {max(max_v, max_h)} mm", "mm")
             reading.put("width_mm", min(max_v, max_h), "odczyt", 0.94, f"Drugi wymiar: {min(max_v, max_h)} mm", "mm")
         elif len(geom_all) >= 2:

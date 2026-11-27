@@ -16,6 +16,7 @@ function UstawieniaPage() {
   const router = useRouter()
 
   const [conv, setConv] = useState<PricingConvention>(data.convention)
+  const [ghlUrl, setGhlUrl] = useState<string>(data.ghlWebhookUrl || '')
   const [newWc, setNewWc] = useState({ name: '', type: 'mill', count: 1, shifts: 2, hoursPerShift: 7.5, ratePlnH: 240 })
   const [newMat, setNewMat] = useState({ code: '', family: 'konstrukcyjna', density: 7.85, pln_kg: 9.0, supplier: 'DOST-STAL-01', stock_note: '' })
   const [toast, setToast] = useState<string | null>(null)
@@ -29,8 +30,9 @@ function UstawieniaPage() {
 
   async function saveConvention() {
     await saveSettingsMutation({ data: { action: 'convention', payload: conv } })
+    await saveSettingsMutation({ data: { action: 'ghl_webhook', payload: ghlUrl.trim() } })
     await router.invalidate()
-    notify('Zapisano domyślne reguły wyceny i cennik DHL.')
+    notify('Zapisano reguły wyceny, cennik DHL i webhook GHL.')
   }
 
   async function updateWc(wc: WorkCenter) {
@@ -54,7 +56,7 @@ function UstawieniaPage() {
     await saveSettingsMutation({ data: { action: 'upsert_material', payload: newMat } })
     setNewMat({ code: '', family: 'konstrukcyjna', density: 7.85, pln_kg: 9.0, supplier: 'DOST-STAL-01', stock_note: '' })
     await router.invalidate()
-    notify(`Dodano gatunek ${newMat.code} do cennika stali.`)
+    notify(`Dodano gatunek ${newMat.code}.`)
   }
 
   return (
@@ -69,7 +71,7 @@ function UstawieniaPage() {
         <div>
           <h1 className="text-xl font-semibold text-foreground">Ustawienia maszyn, cenników i reguł wyceny</h1>
           <p className="text-xs text-muted-foreground">
-            Pełna skalowalność: edytuj liczbę maszyn, zmianowość, stawki roboczogodzin, cennik stali, kooperację, progi DHL oraz sposób naliczania narzutu/marży.
+            Edytuj liczbę maszyn, zmianowość, stawki roboczogodzin, cennik stali, kooperację, progi DHL, webhook GoHighLevel oraz sposób naliczania narzutu albo marży.
           </p>
         </div>
         <button
@@ -77,7 +79,7 @@ function UstawieniaPage() {
           onClick={async () => {
             await saveSettingsMutation({ data: { action: 'reset_demo' } })
             await router.invalidate()
-            notify('Przywrócono bazę startową ARS Polska.')
+            notify('Przywrócono dane bazowe ARS Polska.')
           }}
           className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted"
         >
@@ -86,10 +88,10 @@ function UstawieniaPage() {
         </button>
       </div>
 
-      {/* 1. Pricing Convention & DHL Table */}
+      {/* 1. Pricing Convention, DHL Table & GHL Webhook */}
       <section className="rounded-lg border border-border bg-card p-4 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-foreground">Domyślna konwencja wyceny i cennik DHL</h2>
+          <h2 className="text-sm font-semibold text-foreground">Domyślna konwencja wyceny, DHL i GoHighLevel</h2>
           <button
             type="button"
             onClick={saveConvention}
@@ -112,7 +114,7 @@ function UstawieniaPage() {
               <option value="marza">Marża od ceny sprzedaży</option>
             </select>
             <div className="flex items-center justify-between">
-              <span className="text-muted-foreground">Domyślna stawka %</span>
+              <span className="text-muted-foreground">Domyślna stawka [%]</span>
               <input
                 type="number"
                 value={conv.ratePct}
@@ -132,11 +134,11 @@ function UstawieniaPage() {
               onChange={(e) => setConv({ ...conv, progAmortMode: e.target.value as 'raz_na_rysunek' | 'na_partie' })}
               className="w-full rounded border border-input bg-card px-2 py-1.5"
             >
-              <option value="raz_na_rysunek">Raz na rysunek (0 zł przy powtórzeniu)</option>
+              <option value="raz_na_rysunek">Raz na rysunek – 0 zł przy powtórzeniu</option>
               <option value="na_partie">Amortyzowane w każdej partii</option>
             </select>
             <div className="flex items-center justify-between">
-              <span className="text-muted-foreground">Stawka programisty zł/h</span>
+              <span className="text-muted-foreground">Stawka programisty [zł/h]</span>
               <input
                 type="number"
                 value={conv.progRatePlnH}
@@ -145,7 +147,7 @@ function UstawieniaPage() {
               />
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-muted-foreground">Rezerwa braków %</span>
+              <span className="text-muted-foreground">Rezerwa braków [%]</span>
               <input
                 type="number"
                 step="0.5"
@@ -157,10 +159,10 @@ function UstawieniaPage() {
           </div>
 
           <div className="space-y-2 rounded-md border border-border bg-background p-3 text-xs">
-            <p className="font-semibold text-foreground">Cennik kuriera DHL zł</p>
+            <p className="font-semibold text-foreground">Cennik kuriera DHL</p>
             <div className="grid grid-cols-2 gap-2">
               <label className="space-y-0.5">
-                <span className="text-[11px] text-muted-foreground">Do 5 kg</span>
+                <span className="text-[11px] text-muted-foreground">DHL do 5 kg [zł]</span>
                 <input
                   type="number"
                   value={conv.dhl.upTo5kg}
@@ -169,7 +171,7 @@ function UstawieniaPage() {
                 />
               </label>
               <label className="space-y-0.5">
-                <span className="text-[11px] text-muted-foreground">Do 15 kg</span>
+                <span className="text-[11px] text-muted-foreground">DHL do 15 kg [zł]</span>
                 <input
                   type="number"
                   value={conv.dhl.upTo15kg}
@@ -178,7 +180,7 @@ function UstawieniaPage() {
                 />
               </label>
               <label className="space-y-0.5">
-                <span className="text-[11px] text-muted-foreground">Do 31,5 kg</span>
+                <span className="text-[11px] text-muted-foreground">DHL do 31,5 kg [zł]</span>
                 <input
                   type="number"
                   value={conv.dhl.upTo31kg}
@@ -187,7 +189,7 @@ function UstawieniaPage() {
                 />
               </label>
               <label className="space-y-0.5">
-                <span className="text-[11px] text-muted-foreground">Paleta EUR</span>
+                <span className="text-[11px] text-muted-foreground">Paleta EUR [zł]</span>
                 <input
                   type="number"
                   value={conv.dhl.palletPln}
@@ -197,6 +199,23 @@ function UstawieniaPage() {
               </label>
             </div>
           </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3 rounded-md border border-border bg-background p-3 text-xs">
+          <label htmlFor="ghl-webhook" className="font-semibold text-foreground shrink-0">
+            Webhook GoHighLevel
+          </label>
+          <input
+            id="ghl-webhook"
+            type="url"
+            placeholder="https://services.leadconnectorhq.com/hooks/..."
+            value={ghlUrl}
+            onChange={(e) => setGhlUrl(e.target.value)}
+            className="flex-1 min-w-[240px] rounded border border-input bg-card px-2.5 py-1.5 font-mono text-xs"
+          />
+          <span className="text-[11px] text-muted-foreground">
+            Wysyła zdarzenia po zatwierdzeniu oferty, zmianie etapu i starcie reaktywacji
+          </span>
         </div>
       </section>
 
@@ -268,15 +287,15 @@ function UstawieniaPage() {
             />
           </div>
           <div>
-            <label className="text-[11px] text-muted-foreground">Szt.</label>
+            <label className="block text-[11px] text-muted-foreground">Szt.</label>
             <input type="number" value={newWc.count} onChange={(e) => setNewWc({ ...newWc, count: Number(e.target.value) || 1 })} className="mt-0.5 w-16 rounded border border-input bg-card px-2 py-1.5 font-mono" />
           </div>
           <div>
-            <label className="text-[11px] text-muted-foreground">Zmiany</label>
+            <label className="block text-[11px] text-muted-foreground">Zmiany</label>
             <input type="number" value={newWc.shifts} onChange={(e) => setNewWc({ ...newWc, shifts: Number(e.target.value) || 1 })} className="mt-0.5 w-16 rounded border border-input bg-card px-2 py-1.5 font-mono" />
           </div>
           <div>
-            <label className="text-[11px] text-muted-foreground">Stawka zł/h</label>
+            <label className="block text-[11px] text-muted-foreground whitespace-nowrap">Stawka zł/h</label>
             <input type="number" value={newWc.ratePlnH} onChange={(e) => setNewWc({ ...newWc, ratePlnH: Number(e.target.value) || 150 })} className="mt-0.5 w-20 rounded border border-input bg-card px-2 py-1.5 font-mono" />
           </div>
           <button type="submit" className="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-1.5 font-semibold text-primary-foreground">

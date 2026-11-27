@@ -17,6 +17,8 @@ import { Route as RealizacjeRouteImport } from './routes/realizacje'
 import { Route as UstawieniaRouteImport } from './routes/ustawienia'
 import { Route as WycenaRouteImport } from './routes/wycena'
 import { Route as ZapytaniaRouteImport } from './routes/zapytania'
+import { Route as WycenaIndexRouteImport } from './routes/wycena.index'
+import { Route as WycenaIdRouteImport } from './routes/wycena.$id'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -58,6 +60,16 @@ const ZapytaniaRoute = ZapytaniaRouteImport.update({
   path: '/zapytania',
   getParentRoute: () => rootRouteImport,
 } as any)
+const WycenaIndexRoute = WycenaIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => WycenaRoute,
+} as any)
+const WycenaIdRoute = WycenaIdRouteImport.update({
+  id: '/$id',
+  path: '/$id',
+  getParentRoute: () => WycenaRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -66,8 +78,10 @@ export interface FileRoutesByFullPath {
   '/raporty': typeof RaportyRoute
   '/realizacje': typeof RealizacjeRoute
   '/ustawienia': typeof UstawieniaRoute
-  '/wycena': typeof WycenaRoute
+  '/wycena': typeof WycenaRouteWithChildren
   '/zapytania': typeof ZapytaniaRoute
+  '/wycena/$id': typeof WycenaIdRoute
+  '/wycena/': typeof WycenaIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -76,8 +90,9 @@ export interface FileRoutesByTo {
   '/raporty': typeof RaportyRoute
   '/realizacje': typeof RealizacjeRoute
   '/ustawienia': typeof UstawieniaRoute
-  '/wycena': typeof WycenaRoute
   '/zapytania': typeof ZapytaniaRoute
+  '/wycena/$id': typeof WycenaIdRoute
+  '/wycena': typeof WycenaIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -87,8 +102,10 @@ export interface FileRoutesById {
   '/raporty': typeof RaportyRoute
   '/realizacje': typeof RealizacjeRoute
   '/ustawienia': typeof UstawieniaRoute
-  '/wycena': typeof WycenaRoute
+  '/wycena': typeof WycenaRouteWithChildren
   '/zapytania': typeof ZapytaniaRoute
+  '/wycena/$id': typeof WycenaIdRoute
+  '/wycena/': typeof WycenaIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -101,6 +118,8 @@ export interface FileRouteTypes {
     | '/ustawienia'
     | '/wycena'
     | '/zapytania'
+    | '/wycena/$id'
+    | '/wycena/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -109,8 +128,9 @@ export interface FileRouteTypes {
     | '/raporty'
     | '/realizacje'
     | '/ustawienia'
-    | '/wycena'
     | '/zapytania'
+    | '/wycena/$id'
+    | '/wycena'
   id:
     | '__root__'
     | '/'
@@ -121,6 +141,8 @@ export interface FileRouteTypes {
     | '/ustawienia'
     | '/wycena'
     | '/zapytania'
+    | '/wycena/$id'
+    | '/wycena/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -130,7 +152,7 @@ export interface RootRouteChildren {
   RaportyRoute: typeof RaportyRoute
   RealizacjeRoute: typeof RealizacjeRoute
   UstawieniaRoute: typeof UstawieniaRoute
-  WycenaRoute: typeof WycenaRoute
+  WycenaRoute: typeof WycenaRouteWithChildren
   ZapytaniaRoute: typeof ZapytaniaRoute
 }
 
@@ -192,8 +214,35 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ZapytaniaRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/wycena/': {
+      id: '/wycena/'
+      path: '/'
+      fullPath: '/wycena/'
+      preLoaderRoute: typeof WycenaIndexRouteImport
+      parentRoute: typeof WycenaRoute
+    }
+    '/wycena/$id': {
+      id: '/wycena/$id'
+      path: '/$id'
+      fullPath: '/wycena/$id'
+      preLoaderRoute: typeof WycenaIdRouteImport
+      parentRoute: typeof WycenaRoute
+    }
   }
 }
+
+interface WycenaRouteChildren {
+  WycenaIdRoute: typeof WycenaIdRoute
+  WycenaIndexRoute: typeof WycenaIndexRoute
+}
+
+const WycenaRouteChildren: WycenaRouteChildren = {
+  WycenaIdRoute: WycenaIdRoute,
+  WycenaIndexRoute: WycenaIndexRoute,
+}
+
+const WycenaRouteWithChildren =
+  WycenaRoute._addFileChildren(WycenaRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
@@ -202,7 +251,7 @@ const rootRouteChildren: RootRouteChildren = {
   RaportyRoute: RaportyRoute,
   RealizacjeRoute: RealizacjeRoute,
   UstawieniaRoute: UstawieniaRoute,
-  WycenaRoute: WycenaRoute,
+  WycenaRoute: WycenaRouteWithChildren,
   ZapytaniaRoute: ZapytaniaRoute,
 }
 export const routeTree = rootRouteImport

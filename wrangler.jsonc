@@ -13,11 +13,53 @@
   "vars": {
     "EXTRACTOR_URL": "http://127.0.0.1:8799"
   },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "EXTRACTOR",
+        "class_name": "ExtractorContainer"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "ExtractorContainer"
+      ]
+    }
+  ],
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "cnc-flow-v2-d1",
       "migrations_dir": "migrations"
     }
-  ]
+  ],
+  "env": {
+    "production": {
+      "containers": [
+        {
+          "class_name": "ExtractorContainer",
+          "image": "./extractor/Dockerfile",
+          "max_instances": 3
+        }
+      ],
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "EXTRACTOR",
+            "class_name": "ExtractorContainer"
+          }
+        ]
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "cnc-flow-v2-d1",
+          "migrations_dir": "migrations"
+        }
+      ]
+    }
+  }
 }

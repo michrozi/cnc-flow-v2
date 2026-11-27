@@ -19,13 +19,12 @@ export const Route = createRootRoute({
   }),
   notFoundComponent: () => (
     <div className="mx-auto max-w-md py-20 text-center">
-      <p className="text-lg font-semibold">Nie ma takiej strony</p>
-      <p className="mt-2 text-sm text-muted-foreground">Sprawdź adres albo wróć na pulpit główny.</p>
+      <p className="text-lg font-semibold">Nie ma takiej strony – wróć do pulpitu</p>
       <Link
         to="/"
         className="mt-5 inline-flex items-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       >
-        Wróć na pulpit
+        Wróć do pulpitu
       </Link>
     </div>
   ),

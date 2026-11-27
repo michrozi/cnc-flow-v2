@@ -128,8 +128,8 @@ function PulpitPage() {
                       </p>
                     </div>
                     <Link
-                      to="/wycena"
-                      search={{ id: q.id }}
+                      to="/wycena/$id"
+                      params={{ id: q.id }}
                       className="rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
                     >
                       Sprawdź i zatwierdź

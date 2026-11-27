@@ -309,10 +309,11 @@ export async function getQuoteWorkspaceById(db: D1Database, quoteOrPartId?: stri
     ? await db.prepare('SELECT * FROM ars_inquiries WHERE id = ?').bind(selected.inquiry_id).first<any>()
     : null
 
-  const [workCenters, materialsRes, coopRes, jobs, orders, absences, breakdowns] = await Promise.all([
+  const [workCenters, materialsRes, coopRes, clientsRes, jobs, orders, absences, breakdowns] = await Promise.all([
     loadWorkCenters(db),
     db.prepare('SELECT * FROM ars_materials ORDER BY code').all<any>(),
     db.prepare('SELECT * FROM ars_coop_services ORDER BY id').all<any>(),
+    db.prepare('SELECT code, segment FROM ars_clients ORDER BY code').all<any>(),
     loadHistoricalJobs(db),
     loadPlannerOrders(db),
     loadAbsences(db),
@@ -322,7 +323,7 @@ export async function getQuoteWorkspaceById(db: D1Database, quoteOrPartId?: stri
   const { rccpLeadDays, capacity } = solveShopSchedule(orders, workCenters, absences, breakdowns, 'EDD')
 
   let matchResult = { matches: [] as any[], suggestion: null as any }
-  if (part) {
+  if (part && part.part_class) {
     const fin = safeJson(part.finished_json, {})
     const mainDim = Number(fin.developed_length_mm || fin.length_mm || fin.outer_dia_mm || 100)
     const secondDim = Number(fin.width_mm || fin.outer_dia_mm || fin.section_b_mm || 50)
@@ -335,7 +336,7 @@ export async function getQuoteWorkspaceById(db: D1Database, quoteOrPartId?: stri
         mainDimMm: mainDim,
         secondDimMm: secondDim,
         thicknessOrWallMm: thick,
-        netMassKg: Number(part.net_kg || 0.5),
+        netMassKg: part.net_kg !== null ? Number(part.net_kg) : 0,
         holesCount: Number(fin.holes_count || 0),
         bendsCount: Number(fin.bends_count || 0),
       },
@@ -377,8 +378,8 @@ export async function getQuoteWorkspaceById(db: D1Database, quoteOrPartId?: stri
           id: part.id,
           article: part.article,
           title: part.title,
-          clientCode: part.client_code,
-          partClass: part.part_class,
+          clientCode: part.client_code || '',
+          partClass: part.part_class || '',
           material: part.material,
           materialFamily: part.material_family,
           finished: safeJson(part.finished_json, {}),
@@ -395,6 +396,7 @@ export async function getQuoteWorkspaceById(db: D1Database, quoteOrPartId?: stri
       : null,
     inquiry,
     workCenters,
+    clients: clientsRes.results || [],
     materials: materialsRes.results || [],
     coopServices: coopRes.results || [],
     matches: matchResult.matches,
@@ -449,21 +451,52 @@ export async function getDashboardData(db: D1Database) {
 }
 
 export async function callPythonExtractor(
-  extractorUrl: string,
+  cfEnv: Record<string, any>,
   files: Array<{ name: string; b64: string }>,
-  clientCode = 'KTR-NOWY',
+  clientCode = '',
 ) {
+  const payload = JSON.stringify({ files, redact: true, client_code: clientCode || 'ZAMAWIAJACY' })
+  // Production: Cloudflare Container Durable Object binding (EXTRACTOR) when available
+  if (cfEnv.EXTRACTOR && typeof cfEnv.EXTRACTOR.idFromName === 'function') {
+    const stub = cfEnv.EXTRACTOR.get(cfEnv.EXTRACTOR.idFromName('ars-extractor-pool'))
+    const resp = await stub.fetch('http://container/extract', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: payload,
+    })
+    if (resp.ok) return resp.json() as Promise<any>
+  }
+  // Local dev / external container URL fallback
+  const extractorUrl = (cfEnv.EXTRACTOR_URL as string) || 'http://127.0.0.1:8799'
   const endpoint = `${extractorUrl.replace(/\/$/, '')}/extract`
   const resp = await fetch(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ files, redact: true, client_code: clientCode }),
+    body: payload,
   })
   if (!resp.ok) {
     const txt = await resp.text()
     throw new Error(`Usługa odczytu dokumentacji (${resp.status}): ${txt.slice(0, 200)}`)
   }
   return resp.json() as Promise<any>
+}
+
+export async function notifyGhlWebhook(db: D1Database, event: string, payload: Record<string, unknown>) {
+  const row = await db
+    .prepare("SELECT val_json FROM ars_settings WHERE key = 'ghl_webhook_url'")
+    .first<{ val_json: string }>()
+  const url = safeJson<string>(row?.val_json, '').trim()
+  if (!url || !url.startsWith('http')) return { delivered: false }
+  try {
+    const resp = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ event, source: 'ars-polska-v2', timestamp: new Date().toISOString(), ...payload }),
+    })
+    return { delivered: resp.ok, status: resp.status }
+  } catch {
+    return { delivered: false }
+  }
 }
 
 export function buildComarchWzXml(orders: PlannerOrder[]): string {

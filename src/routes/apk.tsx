@@ -99,7 +99,7 @@ function StandaloneApkPage() {
     })
     await router.invalidate()
     setScreen('praca')
-    showBanner(`Wystawiono ${res.wzNumber} (OK: ${qtyOk}, NOK: ${qtyNok})`)
+    showBanner(`Wystawiono ${res.wzNumber}`)
   }
 
   async function submitFault() {
@@ -301,22 +301,24 @@ function StandaloneApkPage() {
                 onClick={() => setFaultSeverity('moze_pracowac')}
                 className={
                   faultSeverity === 'moze_pracowac'
-                    ? 'rounded-lg border-2 border-amber-500 bg-amber-500/15 p-3 text-xs font-semibold text-foreground'
-                    : 'rounded-lg border border-border bg-background p-3 text-xs text-muted-foreground'
+                    ? 'flex items-center justify-center gap-1.5 rounded-lg border-2 border-amber-500 bg-amber-500/15 p-3 text-xs font-semibold text-foreground'
+                    : 'flex items-center justify-center gap-1.5 rounded-lg border border-border bg-background p-3 text-xs text-muted-foreground'
                 }
               >
-                Może pracować
+                <Wrench className="h-3.5 w-3.5 shrink-0" />
+                <span>Usterka – może pracować</span>
               </button>
               <button
                 type="button"
                 onClick={() => setFaultSeverity('zatrzymac_maszyne')}
                 className={
                   faultSeverity === 'zatrzymac_maszyne'
-                    ? 'rounded-lg border-2 border-rose-500 bg-rose-500/15 p-3 text-xs font-semibold text-foreground'
-                    : 'rounded-lg border border-border bg-background p-3 text-xs text-muted-foreground'
+                    ? 'flex items-center justify-center gap-1.5 rounded-lg border-2 border-rose-500 bg-rose-500/15 p-3 text-xs font-semibold text-foreground'
+                    : 'flex items-center justify-center gap-1.5 rounded-lg border border-border bg-background p-3 text-xs text-muted-foreground'
                 }
               >
-                Zatrzymać maszynę
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                <span>Usterka – zatrzymać maszynę</span>
               </button>
             </div>
             <textarea

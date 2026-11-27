@@ -158,11 +158,11 @@ function RaportyPage() {
               <thead className="border-b border-border bg-muted/50 text-muted-foreground">
                 <tr>
                   <th className="px-3 py-2 font-medium">Maszyna</th>
-                  <th className="px-3 py-2 font-medium text-right">Dostępność</th>
-                  <th className="px-3 py-2 font-medium text-right">Wydajność</th>
-                  <th className="px-3 py-2 font-medium text-right">Jakość</th>
-                  <th className="px-3 py-2 font-semibold text-right text-foreground">OEE</th>
-                  <th className="px-3 py-2 font-medium text-right">TEEP</th>
+                  <th className="px-3 py-2 font-medium text-right" title="Dostępność (A) = czas pracy / zaplanowany czas produkcji">Dostępność</th>
+                  <th className="px-3 py-2 font-medium text-right" title="Wydajność (P) = idealny czas cyklu × ilość / czas pracy">Wydajność</th>
+                  <th className="px-3 py-2 font-medium text-right" title="Jakość (Q) = sztuki zgodne OK / wszystkie sztuki">Jakość</th>
+                  <th className="px-3 py-2 font-semibold text-right text-foreground" title="OEE = Dostępność × Wydajność × Jakość">OEE</th>
+                  <th className="px-3 py-2 font-medium text-right" title="TEEP = wykorzystanie pełnych 2 zmian (900 min/dzień)">TEEP</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border font-mono tabular-nums">

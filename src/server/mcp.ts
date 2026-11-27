@@ -84,7 +84,7 @@ export async function handleMcpAndApiRequest(request: Request): Promise<Response
     await db
       .prepare(`INSERT INTO ars_inquiries (id, client_code, subject, body_summary, received_at, category, stage, due_quote_at, followup_at, outcome, outcome_note)
         VALUES (?, ?, ?, ?, ?, ?, 'nowe', '2026-11-30', '2026-12-04', 'w_toku', ?)`)
-      .bind(id, body.clientCode || 'KTR-NOWY', subject, text.slice(0, 400), new Date().toISOString().slice(0, 16).replace('T', ' '), category, `Webhook GHL · segment: ${category}`)
+      .bind(id, (body.clientCode || '').trim(), subject, text.slice(0, 400), new Date().toISOString().slice(0, 16).replace('T', ' '), category, `Webhook GHL · segment: ${category}`)
       .run()
 
     return Response.json({ ok: true, id, category })
