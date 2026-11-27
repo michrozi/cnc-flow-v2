@@ -1,49 +1,34 @@
-# CRM & MCP Integration Guide (Owner Reference)
+# GoHighLevel, Agent Studio MCP & Comarch ERP Integration Guide
 
-## 1. How the CRM Connects to CNC Flow
+## 1. GoHighLevel ↔ ARS Polska Engine Architecture
 
-Your **CRM** handles emails, client communication, pipeline stages, and follow-ups. **CNC Flow** acts as the engineering & shop-floor brain plugged into that CRM via two webhooks:
+* **GoHighLevel (CRM & Automation Layer):** Manages outbound reactivation campaigns, inbound email triage, sales pipeline stages, approval notifications, branded quote documents, and follow-up tasks.
+* **GHL Client Portal & Native Android APK:** Provides role-based web access for staff/clients and shop-floor Android APK terminals for CNC operators.
+* **ARS Polska Cloudflare Cockpit:** Provides 100% Polish control over shop rates, dynamic multi-item BOM costing, CAD (`.PDF` / `.STEP` / `.DXF` / `.XLSX`) parsing, MPS/MRP finite-capacity scheduling, OEE (`A × P × Q`), P-F maintenance alerts, and Comarch WZ export.
 
-```mermaid
-sequenceDiagram
-    participant Client as Factory Customer
-    participant CRM as CRM Pipeline
-    participant CNC as CNC Flow Engine
-    participant Shop as Shop-Floor Phone
+### Webhook Endpoints
+1. **Inbound from GoHighLevel Workflow (`POST /api/crm/intake`):**
+   Accepts `{ "dealId": "...", "customerCode": "KTR-104", "partNumber": "RYS-500", "material": "1.4571", "qty": 25, "pdfBase64": "...", "fileName": "detal.step" }` and returns calculated unit/total pricing, historical realization match (quoted vs. actual minutes), and pipeline stage `"Do akceptacji technologa"`.
+2. **Outbound to GoHighLevel Inbound Webhook Trigger:**
+   Configure your LeadConnector webhook URL in **Integracje** in the top bar. Emits structured JSON events on:
+   - `ghl.rfq_parsed`
+   - `ghl.quote_stage_sync` (`Do akceptacji technologa` / `Oferta zatwierdzona do wysyłki`)
+   - `ghl.work_order_scheduled`
+   - `ghl.material_po_toggled` / `ghl.dhl_courier_toggled`
+   - `ghl.machine_pf_warning`
+   - `ghl.shipping_wz_issued`
+3. **Comarch ERP Bridge (`GET /api/comarch/export.xml`):**
+   Exports verified `WZ` delivery slips (`OK/NOK` quantities, net prices, planned vs. actual minutes) in Comarch Optima/XL XML structure while keeping KSeF & VAT invoicing strictly inside Comarch.
 
-    Client->>CRM: Sends Inquiry Email (PDF + Qty)
-    CRM->>CNC: 1. Inbound Webhook POST /api/crm/intake
-    CNC-->>CRM: Returns Unit Price, Total Price & Lead Days
-    CRM->>Client: Sends Branded Quote & Automated Follow-Up
-    Client->>CRM: Approves Quote (Stage -> Won)
-    CRM->>CNC: Creates Work Order in Production Schedule
-    CNC->>Shop: Job appears on CNC Operator Phone
-    Shop->>CNC: Operator finishes batch -> Clicks Issue WZ
-    CNC->>CRM: 2. Outbound Webhook (event: shipping.wz_issued)
-    CRM->>Client: Moves Deal to "Ready to Invoice" & Sends Delivery Notice
-```
+## 2. GoHighLevel Managed Agents MCP Server (`/mcp`)
 
-### How to Set Up the 2 Webhooks (Click `CRM & MCP` in the Top Bar of the App):
-1. **CRM → CNC Flow (`POST /api/crm/intake`):**
-   When a new inquiry lands in your CRM, trigger an HTTP POST action to `<YOUR_APP_URL>/api/crm/intake` with JSON `{ "dealId": "104", "customerCode": "ACCT-104", "partNumber": "DWG-500", "material": "1.4571", "qty": 25 }`. It immediately returns `{ "unitNetPln": ..., "totalNetPln": ... }` to populate CRM custom fields.
-2. **CNC Flow → CRM (Outbound Webhook):**
-   Paste your CRM's inbound webhook URL into **`CRM & MCP` → Outbound CRM Webhook URL** in the app header and click **Save & Test**. CNC Flow automatically sends live JSON events whenever:
-   - A new PDF drawing is uploaded (`quote.document_uploaded`)
-   - A quote is pushed into production (`production.work_order_created`)
-   - Shop-floor QC signs off and issues a `WZ` delivery slip (`shipping.wz_issued`)
-
----
-
-## 2. Full Control via MCP (`/mcp`)
-
-The app includes a built-in **Model Context Protocol (Streamable HTTP JSON-RPC 2.0)** server at:
-`<YOUR_APP_URL>/mcp`
-
-Any MCP client or AI agent connected to `<YOUR_APP_URL>/mcp` has **9 live tools** controlling every part of the app:
-* `list_documents` / `delete_document` (delete individual PDFs, `"SAMPLES"`, or `"*"` for all)
+Connect `<YOUR_WORKER_URL>/mcp` as a Streamable HTTP MCP Connector inside **GoHighLevel Agent Studio → Managed Agents** to unlock **11 live tools**:
+* `list_documents` / `delete_document`
 * `list_catalog_parts` / `delete_catalog_part`
-* `calculate_quote` (calculates tier pricing using current shop rates)
-* `get_production_schedule` (solves machine bars, shifts, OEE, and absent workers)
-* `manage_work_order` (`create`, `update`, `toggle_po`, `delete`)
-* `set_machine_status` (put `L1..L2` or `M1..M7` online or into maintenance)
-* `configure_crm_webhook` (update hourly rates, margin %, or CRM webhook URL)
+* `calculate_quote` (includes optional DHL weight-tier calculation)
+* `get_production_schedule` (supports `manual`, `edd`, `bottleneck`, and `spt` dispatching)
+* `get_oee_and_operator_report` (per-machine `OEE = A × P × Q`, `TEEP`, Six Big Losses Pareto, monthly operator productivity)
+* `export_comarch_wz` (generates Comarch ERP XML)
+* `manage_work_order` (`create`, `update`, `toggle_po`, `toggle_dhl`, `toggle_frozen`, `delete`)
+* `set_machine_status`
+* `configure_crm_webhook`

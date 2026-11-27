@@ -1,26 +1,25 @@
-# Automatyzacja Wycen, Planowania i Hali CNC — Opis Działania Systemu
+# ARS Polska — Architektura Wycen, CRM i Planowania Produkcji CNC
 
-System łączy trzy kluczowe obszary zakładu obróbki skrawaniem w jedną spójną bazę danych — od zapytania ofertowego PDF aż po wystawienie dokumentu wydania **WZ**.
+## Przepływ od zapytania ofertowego do dokumentu WZ i Comarch ERP
 
 ```mermaid
 flowchart LR
-    A["1. Zapytanie klienta (Rysunek PDF + Arkusz XLSX)"] --> B["Moduł 1: Kalkulator Wycen"]
-    B -->|"Zatwierdzona oferta"| C["Moduł 2: Harmonogram Hali CNC"]
-    C -->|"Zlecenie na maszynie"| D["Moduł 3: Terminal Operatora + WZ"]
-    D -->|"Rzeczywisty czas pracy"| B
+    A["1. Kampanie reaktywacyjne i skrzynka e-mail (GoHighLevel)"] --> B["2. Odczyt PDF / STEP / DXF / XLSX + Baza Realizacji"]
+    B --> C["3. Otwarta Karta Materiałowa + Termin z Hali + Akceptacja"]
+    C -->|"Wygrana oferta"| D["4. Planowanie Maszyn i Obsady + Alert Stali (-7 dni)"]
+    D --> E["5. Aplikacja Hali (Android APK) + Usterki P-F + WZ"]
+    E -->|"Porównanie czasów"| B
+    E -->|"Plik XML / CSV"| F["6. Comarch ERP (Faktury i KSeF)"]
 ```
 
----
+## Podział na 2 Etapy Wdrożenia
 
-## 1. Kalkulator Wycen z Rysunków PDF (`Kalkulator wycen`)
-* **Automatyczny odczyt dokumentacji:** Po wgraniu rysunku `.pdf` (oraz opcjonalnego zapytania `.xlsx`), system odczytuje gatunek materiału, gabaryty oraz masę detalu, zapisuje rysunek w bazie wraz z podglądem na żywo i wykrywa ewentualne rozbieżności między rysunkiem a zapytaniem klienta.
-* **Baza podobnych realizacji:** System wyszukuje zbliżone detale wykonywane w przeszłości, pozwalając jednym kliknięciem wczytać sprawdzone czasy uzbrojenia i obróbki.
-* **Pełna kontrola stawek i progów ilościowych:** Technolog może dowolnie korygować stawki godzinowe maszyn, czasy przygotowawcze (Setup + CAM), koszt surowca, kooperację zewnętrzną oraz marżę — otrzymując gotową tabelę cen dla dowolnych partii (np. `1, 5, 10, 20, 50, 100 szt.`) w `PLN` lub `EUR`.
+### Etap 1 — Sprzedaż, Reaktywacja i Automatyczne Kosztorysowanie
+* **GoHighLevel CRM i Kampanie Reaktywacyjne:** Regularna wysyłka informacji o realizacjach CNC, spawalni i lakierni do obecnych i dawnych kontrahentów, automatyczna segregacja przychodzących zapytań oraz lejek z odnotowaniem powodów wygranej/przegranej (*cena OK / za długi termin / za późno*).
+* **Odczyt CAD i Baza Wcześniejszych Realizacji:** Obsługa rysunków `.pdf`, modeli 3D `.step`, konturów `.dxf` i arkuszy `.xlsx`, wykrywanie rozbieżności materiałowych oraz wyszukiwanie zbliżonych detali z przeszłości wraz z ich realnym czasem po obróbce.
+* **Otwarta Karta Materiałowa i Wstępny Termin:** Dowolna liczba operacji (tokarki, frezarki, cięcie, gięcie, spawalnia TIG/MAG, lakiernia RAL, kooperacja, materiał powierzony), opcjonalny cennik wagowy DHL oraz orientacyjny czas realizacji z aktualnej kolejki hali. Wysyłka do klienta następuje wyłącznie po zatwierdzeniu przez technologa.
 
-## 2. Harmonogram Hali i Zdolności Produkcyjnej (`Harmonogram hali`)
-* **Realny czas spływu zleceń:** System rozkłada zlecenia na dostępne tokarki i frezarki CNC z uwzględnieniem zmianowości, wskaźnika OEE, urlopów oraz obsługi wielowarsztatowej (`1:1`, `1:2`, `1:3` w zależności od długości cyklu).
-* **Reakcja na awarie i braki materiałowe:** Wyłączenie dowolnej maszyny do serwisu automatycznie przenosi zlecenia na pozostałe gniazda, przelicza realny termin wysyłki (`+X dni`) i sygnalizuje na czerwono zlecenia wymagające pilnego zamówienia stali.
-
-## 3. Mobilny Terminal Operatora i Kontrola Jakości (`Terminal operatora`)
-* **Koniec z papierowymi kartami pracy:** Operator loguje się kodem PIN na tablecie lub telefonie przy maszynie i jednym przyciskiem rejestruje czas *Uzbrojenia*, *Programowania*, *Produkcji* lub *Kontroli Jakości*.
-* **Praca bez zasięgu Wi-Fi i automatyczne WZ:** W przypadku utraty zasięgu na hali meldunki zapisują się w pamięci urządzenia i synchronizują automatycznie po powrocie sieci. Po zakończeniu partii kontroler wpisuje sztuki zgodne (`OK`) oraz braki (`NOK`), wystawia dokument **WZ**, a właściciel widzi zestawienie **czasu założonego w wycenie z rzeczywistym czasem wykonania**.
+### Etap 2 — Hala CNC, Aplikacja Android APK, OEE i Mostek Comarch
+* **Planowanie Zdolności i Materiałów (MPS / MRP):** Rozkład zleceń na tokarki (`1800 min/dobę`), frezarki (`6300 min/dobę`) oraz gniazda spawalniczo-lakiernicze z uwzględnieniem urlopów, awarii, strefy zamrożonej, reguł szeregowania (`EDD`, `TOC`, `SPT`) i obsługi wielowarsztatowej (`≤5 min → 1:1`, `5–10 min → 1:2`, `>10 min → 1:3`). Automatyczne przypomnienia `-7 dni` na zamówienie stali i zgłoszenie kuriera.
+* **Natywna Aplikacja Android APK na Hali:** Cyfrowa karta pracy pracownika (*Uzbrojenie, Programowanie, Produkcja, Cięcie, Sprzątanie, Awaria*) działająca również offline, 1-kliknięciowe zgłaszanie wczesnych symptomów usterek P-F przed awarią oraz odbiór jakościowy `OK / NOK` z wystawieniem dokumentu **WZ**.
+* **OEE, Raporty Miesięczne i Granica Comarch ERP:** Dekompozycja `OEE = Dostępność × Wydajność × Jakość` na maszynę (z oddzieleniem braku zleceń `TEEP`), Pareto 6 Wielkich Strat, miesięczny raport produktywności operatorów oraz eksport dokumentów **WZ** (XML/CSV) gotowy dla **Comarch ERP** — z pozostawieniem KSeF i księgowości wyłącznie po stronie Comarch.

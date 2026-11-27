@@ -1,15 +1,18 @@
 import { env } from 'cloudflare:workers'
 import {
+  buildComarchExportPayload,
   edgeSolveSchedule,
   ensureDbReady,
   getShopRatesConfig,
   listIntakeDocuments,
   notifyCrmWebhook,
-  parsePdfUniversal,
+  parseCadOrPdfUniversal,
   queryD1SimilarParts,
   readMobileSnapshot,
   readPdfBytesFromD1,
+  type DispatchRule,
   type MachineRow,
+  type MaintenanceAlertRow,
   type ScheduleParams,
   type WorkOrderRow,
 } from './engine'
@@ -30,21 +33,21 @@ function jsonResp(data: unknown, status = 200): Response {
 const MCP_TOOLS = [
   {
     name: 'list_documents',
-    description: 'List all uploaded CAD PDF drawings and intake documents stored in D1.',
+    description: 'List all CAD drawings (PDF, STEP, DXF) and RFQ specifications stored in D1.',
     inputSchema: { type: 'object', properties: {} },
   },
   {
     name: 'delete_document',
-    description: 'Delete a specific document by id, "SAMPLES" to delete all demo samples, or "*" to wipe all.',
+    description: 'Delete a specific CAD document by id, or "*" to clear all documents.',
     inputSchema: {
       type: 'object',
-      properties: { docId: { type: 'string', description: 'Document ID, "SAMPLES", or "*"' } },
+      properties: { docId: { type: 'string', description: 'Document ID or "*"' } },
       required: ['docId'],
     },
   },
   {
     name: 'list_catalog_parts',
-    description: 'List historical CNC parts in the catalog database.',
+    description: 'List historical parts with quoted vs. post-production actual times.',
     inputSchema: { type: 'object', properties: {} },
   },
   {
@@ -58,7 +61,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'calculate_quote',
-    description: 'Calculate CNC batch pricing across quantity tiers using shop or custom rates.',
+    description: 'Calculate batch tier pricing and DHL shipping cost using ARS Polska shop rates.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -68,6 +71,8 @@ const MCP_TOOLS = [
         millMin: { type: 'number' },
         materialPln: { type: 'number' },
         coopPln: { type: 'number' },
+        massKg: { type: 'number' },
+        dhlEnabled: { type: 'boolean' },
         marginPct: { type: 'number' },
         tiers: { type: 'array', items: { type: 'number' } },
       },
@@ -76,31 +81,41 @@ const MCP_TOOLS = [
   },
   {
     name: 'get_production_schedule',
-    description: 'Run the finite-capacity CNC schedule solver across lathes, mills, shifts, and operators.',
+    description: 'Run the MPS/MRP finite-capacity solver across CNC lathes, mills, fabrication bays, shifts, and tending rules.',
     inputSchema: {
       type: 'object',
       properties: {
         lathes: { type: 'number' },
         mills: { type: 'number' },
         shifts: { type: 'number' },
-        oee_pct: { type: 'number' },
         operators_per_shift: { type: 'number' },
         absent_ops: { type: 'number' },
+        dispatch_rule: { type: 'string', enum: ['manual', 'edd', 'bottleneck', 'spt'] },
       },
     },
   },
   {
+    name: 'get_oee_and_operator_report',
+    description: 'Return per-machine OEE (Availability x Performance x Quality), Six Big Losses Pareto, and monthly operator productivity.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'export_comarch_wz',
+    description: 'Generate Comarch ERP XML export of verified WZ delivery notes and production cost cards.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
     name: 'manage_work_order',
-    description: 'Create, update, toggle_po, or delete a CNC work order in the production queue.',
+    description: 'Create, update, toggle_po, toggle_dhl, toggle_frozen, or delete a work order.',
     inputSchema: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['create', 'update', 'toggle_po', 'delete'] },
+        action: { type: 'string', enum: ['create', 'update', 'toggle_po', 'toggle_dhl', 'toggle_frozen', 'delete'] },
         woId: { type: 'string' },
         partNumber: { type: 'string' },
         customer: { type: 'string' },
         material: { type: 'string' },
-        machineType: { type: 'string', enum: ['lathe', 'mill'] },
+        machineType: { type: 'string', enum: ['lathe', 'mill', 'laser', 'press_brake', 'welding'] },
         qty: { type: 'number' },
         setupMin: { type: 'number' },
         cycleMin: { type: 'number' },
@@ -110,7 +125,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'set_machine_status',
-    description: 'Set a CNC machine (L1, L2, M1..M7) online or into maintenance.',
+    description: 'Set a machine online or into maintenance mode.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -122,7 +137,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'configure_crm_webhook',
-    description: 'Configure shop hourly rates, FX, VAT, or outbound CRM webhook URL.',
+    description: 'Configure shop hourly rates, DHL brackets, FX, VAT, or outbound GoHighLevel webhook URL.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -149,8 +164,6 @@ async function executeMcpTool(db: D1Database, name: string, args: Record<string,
     const docId = String(args.docId || '')
     if (docId === '*') {
       await db.batch([db.prepare('DELETE FROM intake_documents'), db.prepare('DELETE FROM intake_pdf_chunks')])
-    } else if (docId === 'SAMPLES') {
-      await db.prepare('DELETE FROM intake_documents WHERE is_sample = 1').run()
     } else {
       await db.batch([
         db.prepare('DELETE FROM intake_documents WHERE id = ?').bind(docId),
@@ -182,6 +195,8 @@ async function executeMcpTool(db: D1Database, name: string, args: Record<string,
     const millMin = Number(args.millMin ?? 8)
     const matPln = Number(args.materialPln ?? 15)
     const coopPln = Number(args.coopPln ?? 0)
+    const massKg = Number(args.massKg ?? 0.5)
+    const dhlEnabled = Boolean(args.dhlEnabled)
     const marginPct = Number(args.marginPct ?? cfg.marginPct)
     const tiers = Array.isArray(args.tiers) ? (args.tiers as number[]) : [1, 5, 10, 20, 50, 100]
 
@@ -191,9 +206,19 @@ async function executeMcpTool(db: D1Database, name: string, args: Record<string,
 
     const rows = tiers.map((qty) => {
       const q = Math.max(1, Number(qty))
+      const totalKg = q * massKg
+      const dhlBatch = !dhlEnabled
+        ? 0
+        : totalKg <= 5
+          ? cfg.dhlUpTo5Kg
+          : totalKg <= 15
+            ? cfg.dhlUpTo15Kg
+            : totalKg <= 31.5
+              ? cfg.dhlUpTo31Kg
+              : cfg.dhlPalletPln
       const base = (oneTime / q + mach + matPln + coopPln) * (1 + cfg.scrapPct / 100)
-      const unitNet = Number((base / divisor).toFixed(2))
-      return { qty: q, unitNetPln: unitNet, totalNetPln: Number((unitNet * q).toFixed(2)) }
+      const unitNet = Number((base / divisor + dhlBatch / q).toFixed(2))
+      return { qty: q, unitNetPln: unitNet, dhlPln: dhlBatch, totalNetPln: Number((unitNet * q).toFixed(2)) }
     })
     return { shopRates: cfg, pricing: rows }
   }
@@ -204,35 +229,47 @@ async function executeMcpTool(db: D1Database, name: string, args: Record<string,
       mills: Number(args.mills ?? 7),
       shifts: Number(args.shifts ?? 2),
       shift_min: 450,
-      oee_pct: Number(args.oee_pct ?? 85),
-      operators_per_shift: Number(args.operators_per_shift ?? 4),
+      operators_per_shift: Number(args.operators_per_shift ?? 5),
       absent_ops: Number(args.absent_ops ?? 0),
-      t_1to1: 2.0,
-      t_1to2: 8.0,
+      t_1to1: 5.0,
+      t_1to2: 10.0,
+      frozen_days: 2,
+      dispatch_rule: ((args.dispatch_rule as DispatchRule) || 'manual'),
       lead_buffer_days: 0,
       coop_buffer_days: 0,
     }
-    const [machRes, woRes] = await Promise.all([
-      db.prepare('SELECT id, machine_type, label, axes, online FROM machines ORDER BY id ASC').all<MachineRow>(),
+    const [machRes, woRes, alertRes] = await Promise.all([
+      db.prepare('SELECT id, machine_type, label, axes, online, run_hours, pm_interval_hours FROM machines ORDER BY id ASC').all<MachineRow>(),
       db.prepare('SELECT * FROM work_orders ORDER BY priority ASC').all<WorkOrderRow>(),
+      db.prepare("SELECT * FROM maintenance_alerts WHERE status = 'open'").all<MaintenanceAlertRow>(),
     ])
-    return edgeSolveSchedule(params, machRes.results || [], woRes.results || [])
+    return edgeSolveSchedule(params, machRes.results || [], woRes.results || [], alertRes.results || [])
+  }
+
+  if (name === 'get_oee_and_operator_report') {
+    const snap = await readMobileSnapshot(db)
+    return snap.oee
+  }
+
+  if (name === 'export_comarch_wz') {
+    const { results } = await db.prepare('SELECT * FROM work_orders ORDER BY priority ASC').all<WorkOrderRow>()
+    return { format: 'Comarch Optima XML', xml: buildComarchExportPayload(results || []) }
   }
 
   if (name === 'manage_work_order') {
     const action = String(args.action)
     if (action === 'create') {
-      const woId = `WO-${Math.floor(1000 + Math.random() * 9000)}`
-      const mType = args.machineType === 'lathe' ? 'lathe' : 'mill'
+      const woId = `ZL-${Math.floor(1000 + Math.random() * 9000)}`
+      const mType = String(args.machineType || 'mill')
       await db
         .prepare(
-          `INSERT INTO work_orders (id, part_number, customer, material, machine_type, machine_code, priority, qty, qty_ok, qty_nok, setup_min, cycle_min, actual_min, steel_lead_days, coop_days, steel_ordered, qc_verified, wz_issued, status, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, 90, ?, 0, 0, ?, ?, 0, 5, 0, 0, 0, 0, 'queued', ?)`,
+          `INSERT INTO work_orders (id, part_number, customer, material, machine_type, machine_code, priority, qty, qty_ok, qty_nok, setup_min, cycle_min, actual_min, steel_lead_days, coop_days, due_days, frozen, steel_ordered, dhl_booked, qc_verified, wz_issued, unit_price_pln, ghl_stage, status, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, 90, ?, 0, 0, ?, ?, 0, 7, 0, 10, 0, 0, 0, 0, 0, 0, 'W kolejce CNC', 'queued', ?)`,
         )
         .bind(
           woId,
-          String(args.partNumber ?? 'DWG-MCP'),
-          String(args.customer ?? 'CRM-DEAL'),
+          String(args.partNumber ?? 'RYS-GHL'),
+          String(args.customer ?? 'KTR-GHL'),
           String(args.material ?? 'S355'),
           mType,
           mType === 'lathe' ? 'L1' : 'M1',
@@ -254,6 +291,20 @@ async function executeMcpTool(db: D1Database, name: string, args: Record<string,
     if (action === 'toggle_po' && args.woId) {
       await db
         .prepare('UPDATE work_orders SET steel_ordered = CASE WHEN steel_ordered = 1 THEN 0 ELSE 1 END WHERE id = ?')
+        .bind(String(args.woId))
+        .run()
+      return { ok: true, toggled: args.woId }
+    }
+    if (action === 'toggle_dhl' && args.woId) {
+      await db
+        .prepare('UPDATE work_orders SET dhl_booked = CASE WHEN dhl_booked = 1 THEN 0 ELSE 1 END WHERE id = ?')
+        .bind(String(args.woId))
+        .run()
+      return { ok: true, toggled: args.woId }
+    }
+    if (action === 'toggle_frozen' && args.woId) {
+      await db
+        .prepare('UPDATE work_orders SET frozen = CASE WHEN frozen = 1 THEN 0 ELSE 1 END WHERE id = ?')
         .bind(String(args.woId))
         .run()
       return { ok: true, toggled: args.woId }
@@ -321,7 +372,22 @@ export async function handleMcpAndApiRequest(request: Request): Promise<Response
     })
   }
 
-  // 2. Inbound CRM Deal / Inquiry Webhook -> Auto-Quotes & Syncs
+  // 2. Comarch Optima / ERP XML Export Endpoint
+  if (url.pathname === '/api/comarch/export.xml' && request.method === 'GET') {
+    await ensureDbReady(db)
+    const { results } = await db.prepare('SELECT * FROM work_orders ORDER BY priority ASC').all<WorkOrderRow>()
+    const xml = buildComarchExportPayload(results || [])
+    return new Response(xml, {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/xml; charset=utf-8',
+        'Content-Disposition': 'attachment; filename="ARS_Polska_Comarch_WZ.xml"',
+        ...CORS_HEADERS,
+      },
+    })
+  }
+
+  // 3. Inbound GoHighLevel Email / Deal Webhook -> Parses PDF/STEP/DXF, Matches Past Jobs & Returns Quote + Lead Days
   if (url.pathname === '/api/crm/intake' && request.method === 'POST') {
     await ensureDbReady(db)
     const body = (await request.json()) as {
@@ -339,18 +405,23 @@ export async function handleMcpAndApiRequest(request: Request): Promise<Response
     let progMin = 55
     let cycleMin = 8.5
     let matPln = 18.0
-    let partNo = body.partNumber || 'CRM-RFQ'
+    let partNo = body.partNumber || 'RYS-GHL'
     let matCode = body.material || 'S355'
+    let vec: number[] | undefined
 
     if (body.pdfBase64) {
-      const parsed = await parsePdfUniversal(body.pdfBase64, body.fileName || `${partNo}.pdf`)
+      const parsed = await parseCadOrPdfUniversal(body.pdfBase64, body.fileName || `${partNo}.pdf`)
       setupMin = parsed.defaults.setup_min
       progMin = parsed.defaults.prog_min
       cycleMin = Number((parsed.defaults.lathe_min + parsed.defaults.mill_min).toFixed(1))
       matPln = parsed.defaults.material_pln
       partNo = parsed.part_number
       matCode = parsed.material
+      vec = parsed.vec
     }
+
+    const { matches } = await queryD1SimilarParts(db, vec)
+    const bestMatch = matches[0] ?? null
 
     const qty = Math.max(1, Number(body.qty ?? 20))
     const oneTime = (setupMin / 60) * cfg.setupRate + (progMin / 60) * cfg.camRate
@@ -360,13 +431,23 @@ export async function handleMcpAndApiRequest(request: Request): Promise<Response
 
     let woId: string | null = null
     if (body.createWorkOrder) {
-      woId = `WO-${Math.floor(1000 + Math.random() * 9000)}`
+      woId = `ZL-${Math.floor(1000 + Math.random() * 9000)}`
       await db
         .prepare(
-          `INSERT INTO work_orders (id, part_number, customer, material, machine_type, machine_code, priority, qty, qty_ok, qty_nok, setup_min, cycle_min, actual_min, steel_lead_days, coop_days, steel_ordered, qc_verified, wz_issued, status, created_at)
-           VALUES (?, ?, ?, ?, 'mill', 'M2', 85, ?, 0, 0, ?, ?, 0, 5, 0, 0, 0, 0, 'queued', ?)`,
+          `INSERT INTO work_orders (id, part_number, customer, material, machine_type, machine_code, priority, qty, qty_ok, qty_nok, setup_min, cycle_min, actual_min, steel_lead_days, coop_days, due_days, frozen, steel_ordered, dhl_booked, qc_verified, wz_issued, unit_price_pln, ghl_stage, status, created_at)
+           VALUES (?, ?, ?, ?, 'mill', 'M2', 85, ?, 0, 0, ?, ?, 0, 7, 0, 10, 0, 0, 0, 0, 0, ?, 'Przekazano z GHL', 'queued', ?)`,
         )
-        .bind(woId, partNo, body.customerCode || body.dealId || 'CRM-ACCT', matCode, qty, setupMin, cycleMin, new Date().toISOString())
+        .bind(
+          woId,
+          partNo,
+          body.customerCode || body.dealId || 'KTR-GHL',
+          matCode,
+          qty,
+          setupMin,
+          cycleMin,
+          unitNetPln,
+          new Date().toISOString(),
+        )
         .run()
     }
 
@@ -378,23 +459,33 @@ export async function handleMcpAndApiRequest(request: Request): Promise<Response
       qty,
       unitNetPln,
       totalNetPln,
+      historicalReference: bestMatch
+        ? {
+            partNumber: bestMatch.part_number,
+            similarityPct: bestMatch.similarity_pct,
+            quotedCncMin: bestMatch.quoted_cnc_min,
+            actualCncMin: bestMatch.actual_cnc_min,
+          }
+        : null,
+      ghlPipelineStage: 'Do akceptacji technologa',
       woId,
     }
-    await notifyCrmWebhook(db, 'crm.quote_calculated', result)
+    await notifyCrmWebhook(db, 'ghl.quote_calculated', result)
     return jsonResp(result)
   }
 
-  // 3. Full Model Context Protocol (MCP) Server Endpoint (/mcp)
+  // 4. Full Model Context Protocol (MCP) Server Endpoint (/mcp)
   if (url.pathname === '/mcp') {
     if (request.method === 'GET') {
       const snap = await readMobileSnapshot(db)
       return jsonResp({
         protocol: 'Model Context Protocol (Streamable HTTP JSON-RPC 2.0)',
-        server: 'cnc-flow-mcp',
-        version: '1.0.0',
+        server: 'ars-polska-mcp',
+        version: '2.0.0',
         toolsCount: MCP_TOOLS.length,
         tools: MCP_TOOLS.map((t) => t.name),
         activeOrdersCount: snap.work_orders.length,
+        plantOeePct: snap.oee.plant_oee_pct,
       })
     }
 
@@ -412,7 +503,7 @@ export async function handleMcpAndApiRequest(request: Request): Promise<Response
         result: {
           protocolVersion: '2024-11-05',
           capabilities: { tools: {} },
-          serverInfo: { name: 'cnc-flow-mcp', version: '1.0.0' },
+          serverInfo: { name: 'ars-polska-mcp', version: '2.0.0' },
         },
       })
     }

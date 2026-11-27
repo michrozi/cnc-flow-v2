@@ -1,4 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="6" fill="#09090b"/>
-  <text x="16" y="20" text-anchor="middle" font-family="monospace" font-weight="700" font-size="11" fill="#fafafa">CNC</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect width="64" height="64" rx="10" fill="#111418"/>
+  <path d="M10 42L21 20H32L27 29H23L17 42H10Z" fill="#EEF0F4"/>
+  <path d="M25 14L30 6L49 42H40L25 14Z" fill="#EEF0F4"/>
+  <rect x="10" y="49" width="44" height="6" rx="1.5" fill="#E06331"/>
 </svg>

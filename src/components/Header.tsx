@@ -1,6 +1,7 @@
 import { Link, useRouterState } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
-import { Check, Copy, Moon, Settings2, Sun, Trash2, RotateCcw } from 'lucide-react'
+import { Check, Copy, FileCode2, Moon, RotateCcw, Settings2, Sun, Trash2 } from 'lucide-react'
+import { ArsLogo } from './ArsLogo'
 import { Button } from './ui/button'
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from './ui/dialog'
 import { useAppPrefs } from '#/lib/i18n'
@@ -37,23 +38,23 @@ export default function Header() {
   }
 
   const navItems = [
-    { to: '/', label: t('Kalkulator wycen', 'Quotes') },
-    { to: '/production', label: t('Harmonogram hali', 'Production') },
-    { to: '/mobile', label: t('Terminal operatora', 'Operator App') },
+    { to: '/', label: t('Kosztorysy', 'Quoting') },
+    { to: '/production', label: t('Planowanie', 'Scheduling') },
+    { to: '/mobile', label: t('Hala i OEE', 'Shop Floor & OEE') },
   ] as const
 
   return (
-    <header className="sticky top-0 z-40 h-13 border-b border-border bg-card/95 backdrop-blur-sm">
-      <div className="mx-auto flex h-full max-w-[1380px] items-center justify-between gap-4 px-4 sm:px-6">
-        <div className="flex items-center gap-7">
-          <Link to="/" className="flex items-center gap-2.5">
-            <div className="flex h-6 w-6 items-center justify-center rounded bg-foreground text-background font-mono text-[10px] font-bold">
-              CF
-            </div>
-            <span className="text-sm font-semibold tracking-tight">CNC Flow</span>
+    <header className="sticky top-0 z-40 h-14 border-b border-border bg-card/95 backdrop-blur-sm">
+      <div className="mx-auto flex h-full max-w-[1400px] items-center justify-between gap-4 px-4 sm:px-6">
+        <div className="flex items-center gap-6">
+          <Link
+            to="/"
+            className="flex items-center gap-3 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <ArsLogo className="h-7 text-foreground" />
           </Link>
 
-          <nav className="flex items-center gap-1">
+          <nav className="flex items-center gap-1" aria-label={t('Nawigacja główna', 'Main navigation')}>
             {navItems.map((item) => {
               const active = pathname === item.to
               return (
@@ -61,10 +62,10 @@ export default function Header() {
                   key={item.to}
                   to={item.to}
                   className={cn(
-                    'rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
+                    'rounded-md px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                     active
-                      ? 'bg-secondary text-foreground font-semibold'
-                      : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground',
+                      ? 'bg-secondary text-foreground font-semibold border border-border'
+                      : 'text-muted-foreground hover:bg-secondary/70 hover:text-foreground',
                   )}
                 >
                   {item.label}
@@ -79,24 +80,24 @@ export default function Header() {
             <DialogTrigger asChild>
               <Button variant="outline" size="sm" className="h-7 px-2.5 text-xs">
                 <Settings2 className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">CRM &amp; MCP</span>
+                <span className="hidden sm:inline">{t('Integracje', 'Integrations')}</span>
               </Button>
             </DialogTrigger>
             <DialogContent className="max-w-lg space-y-4 text-xs">
               <DialogTitle className="text-sm font-semibold">
-                {t('Integracja CRM, Serwer MCP i Zarządzanie Danymi', 'CRM Integration, MCP Server & Data Control')}
+                {t('Połączenia systemowe: GoHighLevel, Agent MCP i Comarch ERP', 'System Connections: GoHighLevel, MCP & Comarch ERP')}
               </DialogTitle>
 
-              <div className="space-y-2.5">
+              <div className="space-y-3">
                 <div className="space-y-1">
-                  <span className="text-muted-foreground font-medium">
-                    {t('Adres serwera MCP (Streamable HTTP JSON-RPC 2.0)', 'MCP Server Endpoint (Streamable HTTP)')}
+                  <span className="text-muted-foreground font-medium block">
+                    {t('Serwer narzędzi MCP dla Managed Agents w GoHighLevel', 'MCP Endpoint for GoHighLevel Managed Agents')}
                   </span>
                   <div className="flex items-center gap-1.5">
                     <input
                       readOnly
                       value={`${originUrl}/mcp`}
-                      className="flex-1 rounded border border-border bg-background px-2.5 py-1.5 font-mono text-xs"
+                      className="flex-1 rounded border border-border bg-background px-2.5 py-1.5 font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     />
                     <Button
                       variant="outline"
@@ -109,14 +110,14 @@ export default function Header() {
                 </div>
 
                 <div className="space-y-1">
-                  <span className="text-muted-foreground font-medium">
-                    {t('Webhook przychodzący z systemu CRM (POST JSON)', 'Inbound CRM Webhook (POST JSON)')}
+                  <span className="text-muted-foreground font-medium block">
+                    {t('Webhook przychodzący zapytań z GoHighLevel (PDF / STEP / DXF / XLSX)', 'Inbound GoHighLevel Inquiry Webhook')}
                   </span>
                   <div className="flex items-center gap-1.5">
                     <input
                       readOnly
                       value={`${originUrl}/api/crm/intake`}
-                      className="flex-1 rounded border border-border bg-background px-2.5 py-1.5 font-mono text-xs"
+                      className="flex-1 rounded border border-border bg-background px-2.5 py-1.5 font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     />
                     <Button
                       variant="outline"
@@ -129,15 +130,15 @@ export default function Header() {
                 </div>
 
                 <div className="space-y-1">
-                  <span className="text-muted-foreground font-medium">
-                    {t('Webhook wychodzący do systemu CRM (Wycena / Zlecenie / WZ)', 'Outbound CRM Webhook URL (Quote / Order / WZ)')}
+                  <span className="text-muted-foreground font-medium block">
+                    {t('Webhook wychodzący do lejka GoHighLevel (akceptacje, alerty -7 dni, WZ)', 'Outbound GoHighLevel Pipeline Webhook')}
                   </span>
                   <div className="flex items-center gap-1.5">
                     <input
-                      placeholder="https://your-crm-webhook-endpoint..."
+                      placeholder="https://services.leadconnectorhq.com/hooks/..."
                       value={webhookUrl}
                       onChange={(e) => setWebhookUrl(e.target.value)}
-                      className="flex-1 rounded border border-border bg-background px-2.5 py-1.5 font-mono text-xs"
+                      className="flex-1 rounded border border-border bg-background px-2.5 py-1.5 font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     />
                     <Button
                       variant="default"
@@ -149,18 +150,42 @@ export default function Header() {
                           const res = await testCrmWebhookPing({ data: { webhookUrl } })
                           setWebhookStatus(
                             res.sent
-                              ? t(`Zapisano i wysłano test (HTTP ${res.status})`, `Saved & pinged (HTTP ${res.status})`)
-                              : t('Zapisano adres URL', 'Saved webhook URL'),
+                              ? t(`Połączenie aktywne (HTTP ${res.status})`, `Connection verified (HTTP ${res.status})`)
+                              : t('Zapisano adres webhooka', 'Saved webhook endpoint'),
                           )
                         } finally {
                           setBusy(false)
                         }
                       }}
                     >
-                      {t('Zapisz i testuj', 'Save & Test')}
+                      {t('Zapisz', 'Save')}
                     </Button>
                   </div>
-                  {webhookStatus && <div className="text-[11px] text-emerald-500">{webhookStatus}</div>}
+                  {webhookStatus && (
+                    <div className="inline-flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400">
+                      <Check className="h-3.5 w-3.5" />
+                      <span>{webhookStatus}</span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="rounded-md border border-border bg-background px-3 py-2 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-medium text-foreground">
+                      {t('Mostek dokumentów WZ dla Comarch ERP (Optima / XL)', 'Comarch ERP WZ Document Bridge')}
+                    </div>
+                    <div className="text-muted-foreground truncate">
+                      {t('Eksport zatwierdzonych ilości OK/NOK i czasów bez fakturowania KSeF', 'Verified WZ & cost cards export ready for Comarch accounting')}
+                    </div>
+                  </div>
+                  <a
+                    href="/api/comarch/export.xml"
+                    download="ARS_Polska_Comarch_WZ.xml"
+                    className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded border border-border bg-card px-2.5 text-xs font-medium transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <FileCode2 className="h-3.5 w-3.5" />
+                    <span>XML</span>
+                  </a>
                 </div>
               </div>
 
@@ -178,10 +203,10 @@ export default function Header() {
                       setBusy(false)
                     }
                   }}
-                  className="text-rose-500 hover:text-rose-600"
+                  className="text-destructive border-destructive/40 hover:bg-destructive/10"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
-                  <span>{t('Usuń wszystkie przykłady i dane', 'Clear All Demo Data')}</span>
+                  <span>{t('Wyczyść wszystkie rejestry', 'Clear All Records')}</span>
                 </Button>
 
                 <Button
@@ -191,7 +216,7 @@ export default function Header() {
                   onClick={async () => {
                     setBusy(true)
                     try {
-                      await resetDemoDatabase({ data: { mode: 'restore_demo' } })
+                      await resetDemoDatabase({ data: { mode: 'restore_defaults' } })
                       window.location.reload()
                     } finally {
                       setBusy(false)
@@ -199,7 +224,7 @@ export default function Header() {
                   }}
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
-                  <span>{t('Przywróć dane demo', 'Restore Demo Data')}</span>
+                  <span>{t('Wczytaj zestaw bazowy hali', 'Load Baseline Plant Data')}</span>
                 </Button>
               </div>
             </DialogContent>
@@ -212,7 +237,7 @@ export default function Header() {
                 type="button"
                 onClick={() => setLang(code)}
                 className={cn(
-                  'rounded px-2 py-0.5 text-xs font-medium uppercase transition-colors cursor-pointer',
+                  'rounded px-2 py-0.5 text-xs font-medium uppercase transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                   lang === code ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground',
                 )}
               >
@@ -224,8 +249,8 @@ export default function Header() {
           <button
             type="button"
             onClick={toggleTheme}
-            aria-label="Toggle theme"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-border bg-background text-muted-foreground transition-colors hover:text-foreground cursor-pointer"
+            aria-label={t('Przełącz motyw', 'Toggle theme')}
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-border bg-background text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
           </button>

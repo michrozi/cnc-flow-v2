@@ -1,4 +1,4 @@
-name: Deploy CNC Flow v2 to Cloudflare Workers
+name: Deploy ARS Polska CNC System to Cloudflare Workers
 
 on:
   push:
@@ -15,6 +15,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: node node_modules/esbuild/install.js && node node_modules/workerd/install.js
       - run: npm run build
       - name: Deploy Worker & Provision D1
         if: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}

@@ -11,8 +11,8 @@ export const Route = createRootRoute({
     meta: [
       { charSet: 'utf-8' },
       { name: 'viewport', content: 'width=device-width, initial-scale=1' },
-      { title: 'CNC Flow — Quote, Finite Capacity & Shop-Floor Engine' },
-      { name: 'description', content: 'Automated CAD PDF Quoting, Cloudflare D1 Vector Matching, Finite Capacity & Mobile Terminal' },
+      { title: 'ARS Polska — Kosztorysy, Planowanie i Hala CNC' },
+      { name: 'description', content: 'System wycen CAD/BOM, planowania zdolności produkcyjnych, OEE i kart pracy ARS Polska' },
     ],
     links: [
       { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' },
