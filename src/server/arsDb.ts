@@ -456,18 +456,24 @@ export async function callPythonExtractor(
   clientCode = '',
 ) {
   const payload = JSON.stringify({ files, redact: true, client_code: clientCode || 'ZAMAWIAJACY' })
-  // Production: Cloudflare Container Durable Object binding (EXTRACTOR) when available
-  if (cfEnv.EXTRACTOR && typeof cfEnv.EXTRACTOR.idFromName === 'function') {
-    const stub = cfEnv.EXTRACTOR.get(cfEnv.EXTRACTOR.idFromName('ars-extractor-pool'))
-    const resp = await stub.fetch('http://container/extract', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: payload,
-    })
-    if (resp.ok) return resp.json() as Promise<any>
-  }
-  // Local dev / external container URL fallback
   const extractorUrl = (cfEnv.EXTRACTOR_URL as string) || 'http://127.0.0.1:8799'
+  const isExternalHttps = extractorUrl.startsWith('https://')
+
+  // Production: Cloudflare Container Durable Object binding (EXTRACTOR) when no external HTTPS extractor is configured
+  if (!isExternalHttps && cfEnv.EXTRACTOR && typeof cfEnv.EXTRACTOR.idFromName === 'function') {
+    try {
+      const stub = cfEnv.EXTRACTOR.get(cfEnv.EXTRACTOR.idFromName('ars-extractor-pool'))
+      const resp = await stub.fetch('http://container/extract', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: payload,
+      })
+      if (resp.ok) return resp.json() as Promise<any>
+    } catch {
+      // Fall through to EXTRACTOR_URL
+    }
+  }
+  // Local dev / external free container URL fallback
   const endpoint = `${extractorUrl.replace(/\/$/, '')}/extract`
   const resp = await fetch(endpoint, {
     method: 'POST',

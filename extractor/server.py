@@ -60,7 +60,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     host = os.environ.get("EXTRACTOR_HOST", "0.0.0.0")
-    port = int(os.environ.get("EXTRACTOR_PORT", "8799"))
+    port = int(os.environ.get("PORT") or os.environ.get("EXTRACTOR_PORT") or "8799")
     srv = ThreadingHTTPServer((host, port), Handler)
     print(f"[extractor] Listening on http://{host}:{port}", flush=True)
     srv.serve_forever()
