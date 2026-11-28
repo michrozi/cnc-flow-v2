@@ -8,6 +8,7 @@ Endpoints:
 """
 from __future__ import annotations
 
+import gc
 import json
 import os
 import traceback
@@ -34,7 +35,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
-        if self.path == "/health":
+        if self.path in ("/", "/health"):
             return self._send(200, {"ok": True, "service": "ars-polska-extractor"})
         return self._send(404, {"error": "Not found"})
 
@@ -53,6 +54,8 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as exc:
             traceback.print_exc()
             return self._send(500, {"error": str(exc)})
+        finally:
+            gc.collect()
 
     def log_message(self, fmt, *args):
         print(f"[extractor] {self.address_string()} {fmt % args}", flush=True)

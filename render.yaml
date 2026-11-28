@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: ars-polska-extractor
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: feat/ars-rebuild
+    rootDir: extractor
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: OMP_THREAD_LIMIT
+        value: "1"
+      - key: MALLOC_ARENA_MAX
+        value: "2"
