@@ -1,16 +1,27 @@
 import { Link, useLocation } from '@tanstack/react-router'
-import { Moon, Smartphone, Sun } from 'lucide-react'
+import {
+  BarChart3,
+  Calculator,
+  CalendarRange,
+  FolderArchive,
+  Inbox,
+  LayoutDashboard,
+  Moon,
+  Settings,
+  Smartphone,
+  Sun,
+} from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { ArsLogo } from './ArsLogo'
 
 const NAV_ITEMS = [
-  { to: '/', label: 'Pulpit', exact: true },
-  { to: '/zapytania', label: 'Zapytania i CRM' },
-  { to: '/wycena', label: 'Wycena' },
-  { to: '/realizacje', label: 'Baza realizacji' },
-  { to: '/planowanie', label: 'Planowanie' },
-  { to: '/raporty', label: 'Raporty' },
-  { to: '/ustawienia', label: 'Ustawienia' },
+  { to: '/', label: 'Pulpit', icon: LayoutDashboard, exact: true },
+  { to: '/zapytania', label: 'Zapytania', icon: Inbox },
+  { to: '/wycena', label: 'Wyceny', icon: Calculator },
+  { to: '/realizacje', label: 'Realizacje', icon: FolderArchive },
+  { to: '/planowanie', label: 'Plan', icon: CalendarRange },
+  { to: '/raporty', label: 'Raporty', icon: BarChart3 },
+  { to: '/ustawienia', label: 'Ustawienia', icon: Settings },
 ] as const
 
 export default function Header() {
@@ -37,15 +48,23 @@ export default function Header() {
   }
 
   return (
-    <header className="sticky top-0 z-30 border-b border-border bg-card/95 backdrop-blur-sm">
-      <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-4 px-4 sm:px-6">
-        <div className="flex items-center gap-6 overflow-x-auto">
-          <Link to="/" className="flex shrink-0 items-center gap-2.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+    <>
+      {/* Desktop: Google AI Studio Left Navigation Rail */}
+      <aside
+        aria-label="Nawigacja"
+        className="hidden lg:flex lg:w-[224px] lg:shrink-0 lg:flex-col lg:justify-between bg-surface border-r border-border/70 px-3 py-4 sticky top-0 h-screen"
+      >
+        <div className="space-y-6">
+          <Link
+            to="/"
+            className="flex items-center px-3 py-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring rounded-lg"
+          >
             <ArsLogo className="h-7 w-auto text-foreground" />
           </Link>
 
-          <nav aria-label="Nawigacja główna" className="flex items-center gap-1">
+          <nav className="space-y-0.5">
             {NAV_ITEMS.map((item) => {
+              const Icon = item.icon
               const active = item.exact
                 ? loc.pathname === item.to
                 : loc.pathname === item.to || loc.pathname.startsWith(`${item.to}/`)
@@ -55,35 +74,80 @@ export default function Header() {
                   to={item.to}
                   className={
                     active
-                      ? 'whitespace-nowrap rounded-md bg-primary/12 px-3 py-1.5 text-sm font-semibold text-primary focus-visible:outline-2 focus-visible:outline-ring'
-                      : 'whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring'
+                      ? 'flex h-9 items-center gap-3 rounded-full bg-primary-soft px-3.5 text-[13.5px] font-medium text-primary-soft-ink focus-visible:outline-2 focus-visible:outline-ring'
+                      : 'flex h-9 items-center gap-3 rounded-full px-3.5 text-[13.5px] font-normal text-muted-foreground transition-colors hover:bg-surface-high hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring'
                   }
                 >
-                  {item.label}
+                  <Icon className="h-[17px] w-[17px] shrink-0" strokeWidth={active ? 2 : 1.75} />
+                  <span>{item.label}</span>
                 </Link>
               )
             })}
           </nav>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="space-y-1 border-t border-border/60 pt-3">
           <Link
             to="/apk"
-            className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+            className="flex h-9 items-center gap-3 rounded-full px-3.5 text-[13.5px] text-muted-foreground transition-colors hover:bg-surface-high hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
           >
-            <Smartphone className="h-3.5 w-3.5 text-primary" />
-            <span>Karta APK</span>
+            <Smartphone className="h-[17px] w-[17px] shrink-0" strokeWidth={1.75} />
+            <span>Hala</span>
           </Link>
           <button
             type="button"
             onClick={toggleTheme}
-            aria-label={dark ? 'Włącz jasny motyw' : 'Włącz ciemny motyw'}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border bg-background text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+            className="flex h-9 w-full items-center gap-3 rounded-full px-3.5 text-[13.5px] text-muted-foreground transition-colors hover:bg-surface-high hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            {dark ? <Sun className="h-[17px] w-[17px]" strokeWidth={1.75} /> : <Moon className="h-[17px] w-[17px]" strokeWidth={1.75} />}
+            <span>{dark ? 'Jasny' : 'Ciemny'}</span>
+          </button>
+        </div>
+      </aside>
+
+      {/* Mobile / Tablet Top Bar */}
+      <header className="sticky top-0 z-30 flex lg:hidden items-center justify-between gap-3 border-b border-border bg-surface/95 px-4 h-13 backdrop-blur-sm">
+        <Link to="/" className="shrink-0">
+          <ArsLogo className="h-6 w-auto text-foreground" />
+        </Link>
+        <nav className="flex items-center gap-1 overflow-x-auto">
+          {NAV_ITEMS.map((item) => {
+            const active = item.exact
+              ? loc.pathname === item.to
+              : loc.pathname === item.to || loc.pathname.startsWith(`${item.to}/`)
+            return (
+              <Link
+                key={item.to}
+                to={item.to}
+                className={
+                  active
+                    ? 'whitespace-nowrap rounded-full bg-primary-soft px-3 py-1 text-xs font-medium text-primary-soft-ink'
+                    : 'whitespace-nowrap rounded-full px-3 py-1 text-xs text-muted-foreground hover:bg-surface-high'
+                }
+              >
+                {item.label}
+              </Link>
+            )
+          })}
+        </nav>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Link
+            to="/apk"
+            aria-label="Hala"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground hover:bg-surface-high"
+          >
+            <Smartphone className="h-4 w-4" />
+          </Link>
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={dark ? 'Jasny' : 'Ciemny'}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground hover:bg-surface-high"
           >
             {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </button>
         </div>
-      </div>
-    </header>
+      </header>
+    </>
   )
 }

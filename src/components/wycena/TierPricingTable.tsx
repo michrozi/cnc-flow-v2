@@ -18,25 +18,25 @@ export function TierPricingTable({
 
   return (
     <div className="space-y-3">
-      <div className="overflow-x-auto rounded-md border border-border">
+      <div className="overflow-x-auto rounded-xl bg-background ring-1 ring-border/70">
         <table className="w-full text-left text-xs">
-          <thead className="border-b border-border bg-muted/50 text-muted-foreground">
+          <thead className="border-b border-border/70 text-muted-foreground">
             <tr>
-              <th className="px-3 py-2 font-medium">Ilość szt.</th>
-              <th className="px-3 py-2 font-medium text-right">Tp-z + PROG / szt.</th>
-              <th className="px-3 py-2 font-medium text-right">Obróbka + materiał</th>
-              <th className="px-3 py-2 font-medium text-right">Koszt całk. / szt.</th>
-              <th className="px-3 py-2 font-medium text-right">DHL partia</th>
-              <th className="px-3 py-2 font-semibold text-right text-foreground">
-                Cena netto · {convention.pricingMode === 'narzut' ? 'narzut' : 'marża'}
+              <th className="px-3 py-2.5 font-medium">Ilość</th>
+              <th className="px-3 py-2.5 font-medium text-right">Tp-z + PROG</th>
+              <th className="px-3 py-2.5 font-medium text-right">Zmienne</th>
+              <th className="px-3 py-2.5 font-medium text-right">Koszt/szt.</th>
+              <th className="px-3 py-2.5 font-medium text-right">DHL</th>
+              <th className="px-3 py-2.5 font-medium text-right text-foreground">
+                Netto ({convention.pricingMode === 'narzut' ? 'narzut' : 'marża'})
               </th>
-              <th className="px-3 py-2 font-medium text-right">
-                Porównanie · {convention.pricingMode === 'narzut' ? 'marża' : 'narzut'}
+              <th className="px-3 py-2.5 font-medium text-right">
+                {convention.pricingMode === 'narzut' ? 'Marża' : 'Narzut'}
               </th>
-              <th className="px-3 py-2 font-semibold text-right text-foreground">Wartość partii netto</th>
+              <th className="px-3 py-2.5 font-medium text-right text-foreground">Suma netto</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-border font-mono tabular-nums">
+          <tbody className="divide-y divide-border/60 font-mono tabular-nums">
             {tierRows.map((row) => {
               const isSelected = row.qty === selectedQty
               return (
@@ -45,13 +45,13 @@ export function TierPricingTable({
                   onClick={() => setSelectedQty(row.qty)}
                   className={
                     isSelected
-                      ? 'cursor-pointer bg-primary/10 font-semibold text-foreground'
-                      : 'cursor-pointer bg-card transition-colors hover:bg-muted/40'
+                      ? 'cursor-pointer bg-primary-soft/55 font-medium text-foreground'
+                      : 'cursor-pointer transition-colors hover:bg-surface'
                   }
                 >
-                  <td className="px-3 py-2">{row.qty} szt.</td>
-                  <td className="px-3 py-2 text-right">{fmtPln(row.setupPerPcPln + row.progPerPcPln)}</td>
-                  <td className="px-3 py-2 text-right">
+                  <td className="px-3 py-2.5">{row.qty} szt.</td>
+                  <td className="px-3 py-2.5 text-right">{fmtPln(row.setupPerPcPln + row.progPerPcPln)}</td>
+                  <td className="px-3 py-2.5 text-right">
                     {fmtPln(
                       row.machPerPcPln +
                         row.matPerPcPln +
@@ -61,11 +61,11 @@ export function TierPricingTable({
                         row.scrapAdderPerPcPln,
                     )}
                   </td>
-                  <td className="px-3 py-2 text-right">{fmtPln(row.costPerPcPln)}</td>
-                  <td className="px-3 py-2 text-right">{row.dhlBatchPln > 0 ? fmtPln(row.dhlBatchPln) : '—'}</td>
-                  <td className="px-3 py-2 text-right text-primary">{fmtPln(row.unitNetPln)}</td>
-                  <td className="px-3 py-2 text-right text-muted-foreground">{fmtPln(row.unitNetAltModePln)}</td>
-                  <td className="px-3 py-2 text-right">{fmtPln(row.totalNetPln)}</td>
+                  <td className="px-3 py-2.5 text-right">{fmtPln(row.costPerPcPln)}</td>
+                  <td className="px-3 py-2.5 text-right">{row.dhlBatchPln > 0 ? fmtPln(row.dhlBatchPln) : '—'}</td>
+                  <td className="px-3 py-2.5 text-right text-primary">{fmtPln(row.unitNetPln)}</td>
+                  <td className="px-3 py-2.5 text-right text-muted-foreground">{fmtPln(row.unitNetAltModePln)}</td>
+                  <td className="px-3 py-2.5 text-right">{fmtPln(row.totalNetPln)}</td>
                 </tr>
               )
             })}
@@ -74,15 +74,12 @@ export function TierPricingTable({
       </div>
 
       {activeTier && (
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-muted-foreground font-mono tabular-nums">
           <span>
-            Wybrany próg <strong className="text-foreground">{activeTier.qty} szt.</strong> · czas obróbki partii{' '}
-            <strong className="font-mono text-foreground">{fmtPl(activeTier.totalMachMin)} min</strong> + przezbrojenie{' '}
-            <strong className="font-mono text-foreground">{fmtPl(activeTier.totalSetupMin)} min</strong>
+            {activeTier.qty} szt. · obróbka {fmtPl(activeTier.totalMachMin)} min · Tp-z {fmtPl(activeTier.totalSetupMin)} min
           </span>
-          <span className="font-mono text-foreground">
-            Brutto z VAT {convention.vatPct}%: <strong>{fmtPln(activeTier.totalGrossPln)}</strong> · ≈{' '}
-            {fmtPl(activeTier.totalNetPln / Math.max(0.1, convention.eurRate), 2)} EUR netto
+          <span className="text-foreground">
+            Brutto {fmtPln(activeTier.totalGrossPln)} · {fmtPl(activeTier.totalNetPln / Math.max(0.1, convention.eurRate), 2)} EUR
           </span>
         </div>
       )}

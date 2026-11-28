@@ -51,7 +51,7 @@ export function KartaMaterialowa(p: KartaMaterialowaProps) {
       {
         id: `op-${Date.now()}`,
         stepNo: nextStep,
-        name: 'Kolejna operacja obróbcza',
+        name: 'Operacja',
         workCenterId: wc?.id || 'wc-mill',
         workCenterName: wc?.name || 'Frezarki CNC',
         ratePlnH: wc?.ratePlnH || 240,
@@ -62,93 +62,86 @@ export function KartaMaterialowa(p: KartaMaterialowaProps) {
   }
 
   return (
-    <section className="rounded-lg border border-border bg-card p-4 space-y-4">
+    <section className="rounded-2xl bg-surface p-5 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-base font-semibold text-foreground">Karta materiałowa i marszruta</h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            Operacje na dowolnych gniazdach, przygotówka brutto, kooperacja i zmienna konwencja cenowa.
-          </p>
-        </div>
+        <h2 className="text-sm font-medium text-foreground">Kalkulacja</h2>
         <button
           type="button"
           onClick={addOperation}
-          className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+          className="inline-flex h-8 items-center gap-1.5 rounded-full bg-background px-3.5 text-xs font-medium text-foreground ring-1 ring-border transition-colors hover:bg-surface-high"
         >
           <Plus className="h-3.5 w-3.5 text-primary" />
-          <span>Dodaj krok operacji</span>
+          <span>Operacja</span>
         </button>
       </div>
 
       {/* Operation Routing Table */}
-      <div className="overflow-x-auto rounded-md border border-border">
+      <div className="overflow-x-auto rounded-xl bg-background ring-1 ring-border/70">
         <table className="w-full text-left text-xs">
-          <thead className="border-b border-border bg-muted/50 text-muted-foreground">
+          <thead className="border-b border-border/70 text-muted-foreground">
             <tr>
-              <th className="px-2.5 py-2 font-medium">Krok</th>
-              <th className="px-2.5 py-2 font-medium">Operacja</th>
-              <th className="px-2.5 py-2 font-medium">Gniazdo maszyn</th>
-              <th className="px-2.5 py-2 font-medium text-right">Stawka [zł/h]</th>
-              <th className="px-2.5 py-2 font-medium text-right">Tp-z [min]</th>
-              <th className="px-2.5 py-2 font-medium text-right">Tj [min/szt.]</th>
-              <th className="px-2.5 py-2 font-medium text-right">Koszt/szt.</th>
-              <th className="px-2 py-2" />
+              <th className="px-3 py-2.5 font-medium">Krok</th>
+              <th className="px-3 py-2.5 font-medium">Operacja</th>
+              <th className="px-3 py-2.5 font-medium">Gniazdo</th>
+              <th className="px-3 py-2.5 font-medium text-right">zł/h</th>
+              <th className="px-3 py-2.5 font-medium text-right">Tp-z</th>
+              <th className="px-3 py-2.5 font-medium text-right">Tj</th>
+              <th className="px-3 py-2.5 font-medium text-right">Koszt/szt.</th>
+              <th className="px-2 py-2.5" />
             </tr>
           </thead>
-          <tbody className="divide-y divide-border">
+          <tbody className="divide-y divide-border/60">
             {p.routing.map((op) => (
-              <tr key={op.id} className="bg-card">
-                <td className="px-2.5 py-2 font-mono text-muted-foreground">Op {op.stepNo}</td>
-                <td className="px-2.5 py-2">
+              <tr key={op.id}>
+                <td className="px-3 py-2 font-mono text-muted-foreground">Op {op.stepNo}</td>
+                <td className="px-3 py-2">
                   <input
                     type="text"
                     value={op.name}
                     onChange={(e) => updateOp(op.id, { name: e.target.value })}
-                    className="w-full min-w-[160px] rounded border border-input bg-background px-2 py-1 text-xs focus-visible:outline-2 focus-visible:outline-ring"
+                    className="h-8 w-full min-w-[160px] rounded-lg bg-surface px-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-ring"
                   />
                 </td>
-                <td className="px-2.5 py-2">
+                <td className="px-3 py-2">
                   <select
                     value={op.workCenterId}
                     onChange={(e) => {
                       const wc = p.workCenters.find((w) => w.id === e.target.value)
                       if (wc) updateOp(op.id, { workCenterId: wc.id, workCenterName: wc.name, ratePlnH: wc.ratePlnH })
                     }}
-                    className="rounded border border-input bg-background px-2 py-1 text-xs focus-visible:outline-2 focus-visible:outline-ring"
+                    className="h-8 rounded-lg bg-surface px-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-ring"
                   >
                     {p.workCenters.map((wc) => (
-                      <option key={wc.id} value={wc.id}>
-                        {wc.name}
-                      </option>
+                      <option key={wc.id} value={wc.id}>{wc.name}</option>
                     ))}
                   </select>
                 </td>
-                <td className="px-2.5 py-2 text-right">
+                <td className="px-3 py-2 text-right">
                   <input
                     type="number"
                     value={op.ratePlnH}
                     onChange={(e) => updateOp(op.id, { ratePlnH: Math.max(0, Number(e.target.value) || 0) })}
-                    className="w-20 rounded border border-input bg-background px-2 py-1 text-right font-mono tabular-nums"
+                    className="h-8 w-20 rounded-lg bg-surface px-2 text-right font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-ring"
                   />
                 </td>
-                <td className="px-2.5 py-2 text-right">
+                <td className="px-3 py-2 text-right">
                   <input
                     type="number"
                     value={op.setupMin}
                     onChange={(e) => updateOp(op.id, { setupMin: Math.max(0, Number(e.target.value) || 0) })}
-                    className="w-18 rounded border border-input bg-background px-2 py-1 text-right font-mono tabular-nums"
+                    className="h-8 w-16 rounded-lg bg-surface px-2 text-right font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-ring"
                   />
                 </td>
-                <td className="px-2.5 py-2 text-right">
+                <td className="px-3 py-2 text-right">
                   <input
                     type="number"
                     step="0.1"
                     value={op.cycleMin}
                     onChange={(e) => updateOp(op.id, { cycleMin: Math.max(0, Number(e.target.value) || 0) })}
-                    className="w-18 rounded border border-input bg-background px-2 py-1 text-right font-mono tabular-nums"
+                    className="h-8 w-16 rounded-lg bg-surface px-2 text-right font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-ring"
                   />
                 </td>
-                <td className="px-2.5 py-2 text-right font-mono tabular-nums">
+                <td className="px-3 py-2 text-right font-mono tabular-nums">
                   {fmtPln((op.cycleMin / 60) * op.ratePlnH)}
                 </td>
                 <td className="px-2 py-2 text-right">
@@ -156,8 +149,8 @@ export function KartaMaterialowa(p: KartaMaterialowaProps) {
                     <button
                       type="button"
                       onClick={() => p.setRouting(p.routing.filter((x) => x.id !== op.id))}
-                      aria-label="Usuń operację"
-                      className="rounded p-1 text-muted-foreground hover:text-destructive"
+                      aria-label="Usuń"
+                      className="rounded-full p-1 text-muted-foreground hover:text-destructive"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -169,76 +162,73 @@ export function KartaMaterialowa(p: KartaMaterialowaProps) {
         </table>
       </div>
 
-      {/* Programming, Material, Co-op, Assembly & Tools */}
+      {/* Cost Drivers */}
       <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-md border border-border bg-background p-3 space-y-2">
-          <p className="text-xs font-semibold text-foreground">Programowanie CNC</p>
+        <div className="rounded-xl bg-background p-3.5 space-y-2.5 ring-1 ring-border/70">
+          <p className="text-xs font-medium text-foreground">Programowanie</p>
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs text-muted-foreground">Czas [min]</span>
             <input
               type="number"
               value={p.programmingMin}
               onChange={(e) => p.setProgrammingMin(Math.max(0, Number(e.target.value) || 0))}
-              className="w-20 rounded border border-input bg-card px-2 py-1 text-right font-mono text-xs tabular-nums"
+              className="h-8 w-20 rounded-lg bg-surface px-2 text-right font-mono text-xs tabular-nums"
             />
           </div>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-muted-foreground">Rozliczanie</span>
-            <select
-              value={p.convention.progAmortMode}
-              onChange={(e) =>
-                p.setConvention({ ...p.convention, progAmortMode: e.target.value as 'raz_na_rysunek' | 'na_partie' })
-              }
-              className="rounded border border-input bg-card px-2 py-1 text-xs"
-            >
-              <option value="raz_na_rysunek">Raz na rysunek</option>
-              <option value="na_partie">Na każdą partię</option>
-            </select>
-          </div>
-          <label className="flex items-center gap-2 text-xs text-muted-foreground">
+          <select
+            value={p.convention.progAmortMode}
+            onChange={(e) =>
+              p.setConvention({ ...p.convention, progAmortMode: e.target.value as 'raz_na_rysunek' | 'na_partie' })
+            }
+            className="h-8 w-full rounded-lg bg-surface px-2 text-xs"
+          >
+            <option value="raz_na_rysunek">Raz na rysunek</option>
+            <option value="na_partie">Na każdą partię</option>
+          </select>
+          <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
             <input
               type="checkbox"
               checked={p.repeatOrder}
               onChange={(e) => p.setRepeatOrder(e.target.checked)}
-              className="rounded border-input accent-primary"
+              className="h-3.5 w-3.5 rounded accent-primary"
             />
-            <span>Powtórzenie – program 0 zł</span>
+            <span>Powtórzenie (0 zł)</span>
           </label>
         </div>
 
-        <div className="rounded-md border border-border bg-background p-3 space-y-2">
-          <p className="text-xs font-semibold text-foreground">Materiał i cięcie</p>
+        <div className="rounded-xl bg-background p-3.5 space-y-2.5 ring-1 ring-border/70">
+          <p className="text-xs font-medium text-foreground">Materiał</p>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-muted-foreground">Cena stali [zł/kg]</span>
+            <span className="text-xs text-muted-foreground">Stal [zł/kg]</span>
             <input
               type="number"
               step="0.5"
               disabled={p.freeIssue}
               value={p.matRatePlnKg}
               onChange={(e) => p.setMatRatePlnKg(Math.max(0, Number(e.target.value) || 0))}
-              className="w-20 rounded border border-input bg-card px-2 py-1 text-right font-mono text-xs tabular-nums disabled:opacity-50"
+              className="h-8 w-20 rounded-lg bg-surface px-2 text-right font-mono text-xs tabular-nums disabled:opacity-45"
             />
           </div>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-muted-foreground">Koszt przygotówki</span>
-            <span className="font-mono text-xs font-semibold tabular-nums">
-              {p.freeIssue ? '0,00 zł · powierzony' : fmtPln(p.grossMassKg * p.matRatePlnKg)}
+            <span className="text-xs text-muted-foreground">Przygotówka</span>
+            <span className="font-mono text-xs font-medium tabular-nums">
+              {p.freeIssue ? '0,00 zł' : fmtPln(p.grossMassKg * p.matRatePlnKg)}
             </span>
           </div>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-muted-foreground">Cięcie [zł/szt.]</span>
+            <span className="text-xs text-muted-foreground">Cięcie [zł]</span>
             <input
               type="number"
               step="0.5"
               value={p.cuttingPerPcPln}
               onChange={(e) => p.setCuttingPerPcPln(Math.max(0, Number(e.target.value) || 0))}
-              className="w-20 rounded border border-input bg-card px-2 py-1 text-right font-mono text-xs tabular-nums"
+              className="h-8 w-20 rounded-lg bg-surface px-2 text-right font-mono text-xs tabular-nums"
             />
           </div>
         </div>
 
-        <div className="rounded-md border border-border bg-background p-3 space-y-2">
-          <p className="text-xs font-semibold text-foreground">Usługi zewnętrzne</p>
+        <div className="rounded-xl bg-background p-3.5 space-y-2.5 ring-1 ring-border/70">
+          <p className="text-xs font-medium text-foreground">Kooperacja</p>
           <select
             value=""
             onChange={(e) => {
@@ -248,113 +238,114 @@ export function KartaMaterialowa(p: KartaMaterialowaProps) {
                 p.setCoopPerPcPln(svc.unit === 'kg' ? Number((svc.price_pln * Math.max(0.2, p.grossMassKg)).toFixed(2)) : svc.price_pln)
               }
             }}
-            className="w-full rounded border border-input bg-card px-2 py-1 text-xs"
+            className="h-8 w-full rounded-lg bg-surface px-2 text-xs"
           >
-            <option value="">Wstaw z cennika kooperacji...</option>
+            <option value="">Wybierz usługę</option>
             {p.coopServices.map((s) => (
               <option key={s.id} value={s.id}>
-                {s.name} – {fmtPl(s.price_pln, 2)} zł/{s.unit}
+                {s.name} · {fmtPl(s.price_pln, 2)} zł/{s.unit}
               </option>
             ))}
           </select>
           <input
             type="text"
-            placeholder="Malowanie, cynkowanie, hartowanie..."
+            placeholder="Usługa"
             value={p.coopLabel}
             onChange={(e) => p.setCoopLabel(e.target.value)}
-            className="w-full rounded border border-input bg-card px-2 py-1 text-xs"
+            className="h-8 w-full rounded-lg bg-surface px-2.5 text-xs"
           />
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-muted-foreground">Kooperacja [zł/szt.]</span>
+            <span className="text-xs text-muted-foreground">Koszt [zł/szt.]</span>
             <input
               type="number"
               step="1"
               value={p.coopPerPcPln}
               onChange={(e) => p.setCoopPerPcPln(Math.max(0, Number(e.target.value) || 0))}
-              className="w-20 rounded border border-input bg-card px-2 py-1 text-right font-mono text-xs tabular-nums"
+              className="h-8 w-20 rounded-lg bg-surface px-2 text-right font-mono text-xs tabular-nums"
             />
           </div>
         </div>
 
-        <div className="rounded-md border border-border bg-background p-3 space-y-2">
-          <p className="text-xs font-semibold text-foreground">Montaż, narzędzia i inne</p>
+        <div className="rounded-xl bg-background p-3.5 space-y-2.5 ring-1 ring-border/70">
+          <p className="text-xs font-medium text-foreground">Pozostałe</p>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-muted-foreground">Montaż [min/szt.]</span>
+            <span className="text-xs text-muted-foreground">Montaż [min]</span>
             <input
               type="number"
               value={p.assemblyMin}
               onChange={(e) => p.setAssemblyMin(Math.max(0, Number(e.target.value) || 0))}
-              className="w-20 rounded border border-input bg-card px-2 py-1 text-right font-mono text-xs tabular-nums"
+              className="h-8 w-20 rounded-lg bg-surface px-2 text-right font-mono text-xs tabular-nums"
             />
           </div>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-muted-foreground">Narzędzia [zł/szt.]</span>
+            <span className="text-xs text-muted-foreground">Narzędzia [zł]</span>
             <input
               type="number"
               step="0.5"
               value={p.toolsPerPcPln}
               onChange={(e) => p.setToolsPerPcPln(Math.max(0, Number(e.target.value) || 0))}
-              className="w-20 rounded border border-input bg-card px-2 py-1 text-right font-mono text-xs tabular-nums"
+              className="h-8 w-20 rounded-lg bg-surface px-2 text-right font-mono text-xs tabular-nums"
             />
           </div>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-muted-foreground">Inne na partię [zł]</span>
+            <span className="text-xs text-muted-foreground">Partia [zł]</span>
             <input
               type="number"
               step="5"
               value={p.otherPerBatchPln}
               onChange={(e) => p.setOtherPerBatchPln(Math.max(0, Number(e.target.value) || 0))}
-              className="w-20 rounded border border-input bg-card px-2 py-1 text-right font-mono text-xs tabular-nums"
+              className="h-8 w-20 rounded-lg bg-surface px-2 text-right font-mono text-xs tabular-nums"
             />
           </div>
         </div>
       </div>
 
       {/* Pricing Convention Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-muted/40 p-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="inline-flex rounded-md border border-border bg-card p-0.5 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-surface-high px-4 py-2.5">
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="inline-flex rounded-full bg-background p-0.5 text-xs ring-1 ring-border/70">
             <button
               type="button"
               onClick={() => p.setConvention({ ...p.convention, pricingMode: 'narzut' })}
               className={
                 p.convention.pricingMode === 'narzut'
-                  ? 'rounded px-2.5 py-1 font-semibold bg-primary text-primary-foreground'
-                  : 'rounded px-2.5 py-1 text-muted-foreground hover:text-foreground'
+                  ? 'rounded-full bg-primary px-3 py-1 font-medium text-primary-foreground'
+                  : 'rounded-full px-3 py-1 text-muted-foreground hover:text-foreground'
               }
             >
-              Narzut od kosztu
+              Narzut
             </button>
             <button
               type="button"
               onClick={() => p.setConvention({ ...p.convention, pricingMode: 'marza' })}
               className={
                 p.convention.pricingMode === 'marza'
-                  ? 'rounded px-2.5 py-1 font-semibold bg-primary text-primary-foreground'
-                  : 'rounded px-2.5 py-1 text-muted-foreground hover:text-foreground'
+                  ? 'rounded-full bg-primary px-3 py-1 font-medium text-primary-foreground'
+                  : 'rounded-full px-3 py-1 text-muted-foreground hover:text-foreground'
               }
             >
-              Marża od ceny
+              Marża
             </button>
           </div>
 
           <div className="flex items-center gap-1.5 text-xs">
-            <span className="text-muted-foreground">Stawka [%]</span>
             <input
               type="number"
+              aria-label="Stawka %"
               value={p.convention.ratePct}
               onChange={(e) =>
                 p.setConvention({ ...p.convention, ratePct: Math.max(0, Math.min(85, Number(e.target.value) || 0)) })
               }
-              className="w-16 rounded border border-input bg-card px-2 py-1 text-right font-mono tabular-nums"
+              className="h-8 w-16 rounded-lg bg-background px-2 text-right font-mono tabular-nums ring-1 ring-border/70"
             />
-            <span className="text-[11px] text-muted-foreground">
-              odpowiednik: {eq.altMode === 'narzut' ? 'narzut' : 'marża'} {fmtPl(eq.altPct, 1)}%
+            <span className="text-muted-foreground">%</span>
+            <span className="font-mono text-[11px] text-muted-foreground">
+              ({eq.altMode === 'narzut' ? 'narzut' : 'marża'} {fmtPl(eq.altPct, 1)}%)
             </span>
           </div>
 
           <div className="flex items-center gap-1.5 text-xs">
-            <span className="text-muted-foreground">Braki [%]</span>
+            <span className="text-muted-foreground">Braki</span>
             <input
               type="number"
               step="0.5"
@@ -362,20 +353,20 @@ export function KartaMaterialowa(p: KartaMaterialowaProps) {
               onChange={(e) =>
                 p.setConvention({ ...p.convention, scrapPct: Math.max(0, Math.min(30, Number(e.target.value) || 0)) })
               }
-              className="w-14 rounded border border-input bg-card px-2 py-1 text-right font-mono tabular-nums"
+              className="h-8 w-14 rounded-lg bg-background px-2 text-right font-mono tabular-nums ring-1 ring-border/70"
             />
-            <span className="text-[11px] text-muted-foreground">tylko na obróbkę i materiał</span>
+            <span className="text-muted-foreground">%</span>
           </div>
         </div>
 
-        <label className="flex items-center gap-2 text-xs font-medium text-foreground">
+        <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
           <input
             type="checkbox"
             checked={p.convention.includeDhl}
             onChange={(e) => p.setConvention({ ...p.convention, includeDhl: e.target.checked })}
-            className="rounded border-input accent-primary"
+            className="h-4 w-4 rounded accent-primary"
           />
-          <span>Dolicz kuriera DHL wg wagi partii</span>
+          <span>DHL</span>
         </label>
       </div>
 

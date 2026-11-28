@@ -14,52 +14,42 @@ function RaportyPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold text-foreground">Raporty: rentowność, produktywność, OEE i Comarch WZ</h1>
-          <p className="text-xs text-muted-foreground">
-            Porównanie oferty z kartą pracownika, raport miesięczny operatorów, wskaźnik OEE maszyn i eksport WZ do Comarch ERP (przed KSeF).
-          </p>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-[22px] font-medium tracking-[-0.02em] text-foreground">Raporty</h1>
         <div className="flex flex-wrap gap-2">
           <a
             href="/api/comarch/export.xml"
-            className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground"
+            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-medium text-primary-foreground transition-colors hover:opacity-90"
           >
             <Download className="h-3.5 w-3.5" />
-            <span>Eksport Comarch WZ · XML</span>
+            <span>WZ (XML)</span>
           </a>
           <a
             href="/api/comarch/export.csv"
-            className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-3.5 py-2 text-xs font-medium text-foreground hover:bg-muted"
+            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-surface px-4 text-xs font-medium text-foreground ring-1 ring-border/70 transition-colors hover:bg-surface-high"
           >
             <Download className="h-3.5 w-3.5" />
-            <span>Eksport Comarch WZ · CSV</span>
+            <span>WZ (CSV)</span>
           </a>
         </div>
       </div>
 
-      {/* 1. Quoted vs Actual Profitability Comparison (from real Porównanie czasów + closed APK orders) */}
-      <section className="rounded-lg border border-border bg-card overflow-hidden">
-        <div className="border-b border-border px-4 py-3">
-          <h2 className="text-sm font-semibold text-foreground">Analiza powykonawcza: Oferta vs Hala</h2>
-          <p className="text-xs text-muted-foreground">
-            Weryfikacja czy sprzedany detal był opłacalny. Wyniki automatycznie zasilają bazę wiedzy przy kolejnych wycenach.
-          </p>
-        </div>
-        <div className="overflow-x-auto">
+      {/* 1. Quoted vs Actual Profitability */}
+      <section className="rounded-2xl bg-surface p-5 space-y-3">
+        <h2 className="text-sm font-medium text-foreground">Oferta vs hala</h2>
+        <div className="overflow-x-auto rounded-xl bg-background ring-1 ring-border/70">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-border bg-muted/50 text-muted-foreground">
+            <thead className="border-b border-border/70 text-muted-foreground">
               <tr>
-                <th className="px-3 py-2 font-medium">Indeks i nazwa</th>
-                <th className="px-3 py-2 font-medium text-right">Ilość</th>
-                <th className="px-3 py-2 font-medium text-right">Cena z oferty</th>
-                <th className="px-3 py-2 font-medium text-right">CNC oferta → hala</th>
-                <th className="px-3 py-2 font-medium text-right">PROG oferta → hala</th>
-                <th className="px-3 py-2 font-medium text-right">Ocena rentowności</th>
+                <th className="px-3.5 py-2.5 font-medium">Detal</th>
+                <th className="px-3 py-2.5 font-medium text-right">Ilość</th>
+                <th className="px-3 py-2.5 font-medium text-right">Cena</th>
+                <th className="px-3 py-2.5 font-medium text-right">CNC</th>
+                <th className="px-3 py-2.5 font-medium text-right">PROG</th>
+                <th className="px-3.5 py-2.5 font-medium text-right">Wynik</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border font-mono tabular-nums">
+            <tbody className="divide-y divide-border/60 font-mono tabular-nums">
               {data.comparisonJobs.map((j) => {
                 const delta =
                   j.quotedCncMin && j.realCncMin
@@ -67,28 +57,28 @@ function RaportyPage() {
                     : null
                 const isBad = delta !== null && delta > 10
                 return (
-                  <tr key={j.id} className="bg-card">
-                    <td className="px-3 py-2.5 font-sans">
-                      <span className="font-mono font-semibold text-primary">{j.article}</span> · {j.title}
-                      <p className="text-[11px] text-muted-foreground">{j.notes}</p>
+                  <tr key={j.id}>
+                    <td className="px-3.5 py-3 font-sans">
+                      <span className="font-mono font-medium text-primary">{j.article}</span>{' '}
+                      <span className="text-foreground">{j.title}</span>
                     </td>
-                    <td className="px-3 py-2.5 text-right">{j.qty} szt.</td>
-                    <td className="px-3 py-2.5 text-right">{fmtPln(j.quotedPricePln)}</td>
-                    <td className="px-3 py-2.5 text-right">
-                      {fmtMin(j.quotedCncMin)} → <strong>{fmtMin(j.realCncMin)}</strong>
+                    <td className="px-3 py-3 text-right">{j.qty} szt.</td>
+                    <td className="px-3 py-3 text-right">{fmtPln(j.quotedPricePln)}</td>
+                    <td className="px-3 py-3 text-right">
+                      {fmtMin(j.quotedCncMin)} → <strong className="font-medium text-foreground">{fmtMin(j.realCncMin)}</strong>
                     </td>
-                    <td className="px-3 py-2.5 text-right">
-                      {fmtMin(j.quotedProgMin)} → <strong>{fmtMin(j.realProgMin)}</strong>
+                    <td className="px-3 py-3 text-right">
+                      {fmtMin(j.quotedProgMin)} → <strong className="font-medium text-foreground">{fmtMin(j.realProgMin)}</strong>
                     </td>
-                    <td className="px-3 py-2.5 text-right">
+                    <td className="px-3.5 py-3 text-right">
                       {delta === null ? (
-                        <span className="text-muted-foreground">Brak normy ofertowej</span>
+                        <span className="text-muted-foreground">—</span>
                       ) : (
                         <span
                           className={
                             isBad
-                              ? 'inline-flex items-center gap-1 rounded border border-rose-500/40 bg-rose-500/10 px-2 py-0.5 text-rose-700 dark:text-rose-300'
-                              : 'inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-emerald-700 dark:text-emerald-300'
+                              ? 'inline-flex items-center gap-1 rounded-full bg-[#FCE8E6] dark:bg-rose-950/50 px-2.5 py-0.5 text-[#B3261E] dark:text-rose-300'
+                              : 'inline-flex items-center gap-1 rounded-full bg-[#E6F4EA] dark:bg-emerald-950/50 px-2.5 py-0.5 text-[#146C2E] dark:text-emerald-300'
                           }
                         >
                           {isBad ? <TrendingDown className="h-3 w-3" /> : <TrendingUp className="h-3 w-3" />}
@@ -104,39 +94,36 @@ function RaportyPage() {
         </div>
       </section>
 
-      {/* 2. Monthly Operator Productivity Report */}
-      <section className="rounded-lg border border-border bg-card overflow-hidden">
-        <div className="border-b border-border px-4 py-3">
-          <h2 className="text-sm font-semibold text-foreground">Raport produktywności operatorów</h2>
-          <p className="text-xs text-muted-foreground">
-            Podział zarejestrowanego czasu z kart pracy APK na produkcję, programowanie, uzbrojenie, cięcie, sprzątanie i przestoje.
-          </p>
-        </div>
-        <div className="overflow-x-auto">
+      {/* 2. Operator Productivity */}
+      <section className="rounded-2xl bg-surface p-5 space-y-3">
+        <h2 className="text-sm font-medium text-foreground">Operatorzy</h2>
+        <div className="overflow-x-auto rounded-xl bg-background ring-1 ring-border/70">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-border bg-muted/50 text-muted-foreground">
+            <thead className="border-b border-border/70 text-muted-foreground">
               <tr>
-                <th className="px-3 py-2 font-medium">Operator</th>
-                <th className="px-3 py-2 font-medium text-right">Produkcja</th>
-                <th className="px-3 py-2 font-medium text-right">Uzbrojenie</th>
-                <th className="px-3 py-2 font-medium text-right">Programowanie</th>
-                <th className="px-3 py-2 font-medium text-right">Cięcie</th>
-                <th className="px-3 py-2 font-medium text-right">Sprzątanie</th>
-                <th className="px-3 py-2 font-medium text-right">Awaria / przestój</th>
-                <th className="px-3 py-2 font-medium text-right">Udział produkcji</th>
+                <th className="px-3.5 py-2.5 font-medium">Operator</th>
+                <th className="px-3 py-2.5 font-medium text-right">Produkcja</th>
+                <th className="px-3 py-2.5 font-medium text-right">Uzbrojenie</th>
+                <th className="px-3 py-2.5 font-medium text-right">Programowanie</th>
+                <th className="px-3 py-2.5 font-medium text-right">Cięcie</th>
+                <th className="px-3 py-2.5 font-medium text-right">Sprzątanie</th>
+                <th className="px-3 py-2.5 font-medium text-right">Awaria</th>
+                <th className="px-3.5 py-2.5 font-medium text-right">Udział</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border font-mono tabular-nums">
+            <tbody className="divide-y divide-border/60 font-mono tabular-nums">
               {data.operators.map((op) => (
-                <tr key={op.operatorCode} className="bg-card">
-                  <td className="px-3 py-2.5 font-semibold text-foreground">{op.operatorCode}</td>
-                  <td className="px-3 py-2.5 text-right">{op.productionMin} min</td>
-                  <td className="px-3 py-2.5 text-right">{op.setupMin} min</td>
-                  <td className="px-3 py-2.5 text-right">{op.programmingMin} min</td>
-                  <td className="px-3 py-2.5 text-right">{op.cuttingMin} min</td>
-                  <td className="px-3 py-2.5 text-right">{op.cleaningMin} min</td>
-                  <td className="px-3 py-2.5 text-right text-rose-700 dark:text-rose-300">{op.breakdownMin} min</td>
-                  <td className="px-3 py-2.5 text-right font-semibold text-primary">{fmtPct(op.valueAddPct)}</td>
+                <tr key={op.operatorCode}>
+                  <td className="px-3.5 py-3 font-medium text-foreground">{op.operatorCode}</td>
+                  <td className="px-3 py-3 text-right">{op.productionMin} min</td>
+                  <td className="px-3 py-3 text-right">{op.setupMin} min</td>
+                  <td className="px-3 py-3 text-right">{op.programmingMin} min</td>
+                  <td className="px-3 py-3 text-right">{op.cuttingMin} min</td>
+                  <td className="px-3 py-3 text-right">{op.cleaningMin} min</td>
+                  <td className={`px-3 py-3 text-right ${op.breakdownMin > 0 ? 'text-[#B3261E] dark:text-rose-300' : 'text-muted-foreground'}`}>
+                    {op.breakdownMin} min
+                  </td>
+                  <td className="px-3.5 py-3 text-right font-medium text-primary">{fmtPct(op.valueAddPct)}</td>
                 </tr>
               ))}
             </tbody>
@@ -144,70 +131,73 @@ function RaportyPage() {
         </div>
       </section>
 
-      {/* 3. Per-Machine OEE (A x P x Q separated from TEEP) + Losses Pareto */}
-      <div className="grid gap-5 lg:grid-cols-12">
-        <section className="lg:col-span-7 rounded-lg border border-border bg-card overflow-hidden">
-          <div className="border-b border-border px-4 py-3">
-            <h2 className="text-sm font-semibold text-foreground">OEE maszyn</h2>
-            <p className="text-xs text-muted-foreground">
-              Dostępność × Wydajność × Jakość osobno dla każdej maszyny. TEEP pokazuje wykorzystanie pełnego czasu 2 zmian.
-            </p>
-          </div>
-          <div className="overflow-x-auto">
+      {/* 3. OEE + Pareto + WZ */}
+      <div className="grid gap-6 lg:grid-cols-12">
+        <section className="lg:col-span-7 rounded-2xl bg-surface p-5 space-y-3">
+          <h2 className="text-sm font-medium text-foreground">OEE maszyn</h2>
+          <div className="overflow-x-auto rounded-xl bg-background ring-1 ring-border/70">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-border bg-muted/50 text-muted-foreground">
+              <thead className="border-b border-border/70 text-muted-foreground">
                 <tr>
-                  <th className="px-3 py-2 font-medium">Maszyna</th>
-                  <th className="px-3 py-2 font-medium text-right" title="Dostępność (A) = czas pracy / zaplanowany czas produkcji">Dostępność</th>
-                  <th className="px-3 py-2 font-medium text-right" title="Wydajność (P) = idealny czas cyklu × ilość / czas pracy">Wydajność</th>
-                  <th className="px-3 py-2 font-medium text-right" title="Jakość (Q) = sztuki zgodne OK / wszystkie sztuki">Jakość</th>
-                  <th className="px-3 py-2 font-semibold text-right text-foreground" title="OEE = Dostępność × Wydajność × Jakość">OEE</th>
-                  <th className="px-3 py-2 font-medium text-right" title="TEEP = wykorzystanie pełnych 2 zmian (900 min/dzień)">TEEP</th>
+                  <th className="px-3.5 py-2.5 font-medium">Maszyna</th>
+                  <th className="px-3 py-2.5 font-medium text-right" title="Dostępność (A)">A</th>
+                  <th className="px-3 py-2.5 font-medium text-right" title="Wydajność (P)">P</th>
+                  <th className="px-3 py-2.5 font-medium text-right" title="Jakość (Q)">Q</th>
+                  <th className="px-3 py-2.5 font-medium text-right text-foreground">OEE</th>
+                  <th className="px-3.5 py-2.5 font-medium text-right">TEEP</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border font-mono tabular-nums">
-                {data.machines.map((m) => (
-                  <tr key={m.machineCode} className="bg-card">
-                    <td className="px-3 py-2 font-semibold text-foreground">
-                      {m.machineCode} <span className="font-sans font-normal text-muted-foreground">· {m.workCenterType}</span>
-                    </td>
-                    <td className="px-3 py-2 text-right">{fmtPct(m.availabilityPct)}</td>
-                    <td className="px-3 py-2 text-right">{fmtPct(m.performancePct)}</td>
-                    <td className="px-3 py-2 text-right">{fmtPct(m.qualityPct)}</td>
-                    <td className="px-3 py-2 text-right font-semibold text-primary">{fmtPct(m.oeePct)}</td>
-                    <td className="px-3 py-2 text-right text-muted-foreground">{fmtPct(m.teepPct)}</td>
-                  </tr>
-                ))}
+              <tbody className="divide-y divide-border/60 font-mono tabular-nums">
+                {data.machines.map((m) => {
+                  const idle = m.oeePct === 0
+                  return (
+                    <tr key={m.machineCode} className={idle ? 'text-muted-foreground/70' : ''}>
+                      <td className="px-3.5 py-2.5 font-medium text-foreground">
+                        {m.machineCode}{' '}
+                        <span className="font-sans font-normal text-muted-foreground">{m.workCenterType}</span>
+                      </td>
+                      <td className="px-3 py-2.5 text-right">{idle ? '—' : fmtPct(m.availabilityPct)}</td>
+                      <td className="px-3 py-2.5 text-right">{idle ? '—' : fmtPct(m.performancePct)}</td>
+                      <td className="px-3 py-2.5 text-right">{idle ? '—' : fmtPct(m.qualityPct)}</td>
+                      <td className={`px-3 py-2.5 text-right font-medium ${idle ? 'text-muted-foreground' : 'text-primary'}`}>
+                        {idle ? '—' : fmtPct(m.oeePct)}
+                      </td>
+                      <td className="px-3.5 py-2.5 text-right text-muted-foreground">{idle ? '—' : fmtPct(m.teepPct)}</td>
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
           </div>
         </section>
 
-        <section className="lg:col-span-5 rounded-lg border border-border bg-card p-4 space-y-3">
-          <h2 className="text-sm font-semibold text-foreground">Straty czasu na hali (Pareto)</h2>
-          <div className="space-y-2.5">
-            {data.lossesPareto.map((l) => (
-              <div key={l.category} className="space-y-1 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-foreground">{l.category}</span>
-                  <span className="font-mono text-muted-foreground tabular-nums">
-                    {l.minutes} min ({fmtPct(l.pct)})
-                  </span>
+        <section className="lg:col-span-5 rounded-2xl bg-surface p-5 space-y-5">
+          <div className="space-y-3">
+            <h2 className="text-sm font-medium text-foreground">Straty czasu</h2>
+            <div className="space-y-3">
+              {data.lossesPareto.map((l) => (
+                <div key={l.category} className="space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-foreground">{l.category}</span>
+                    <span className="font-mono text-muted-foreground tabular-nums">
+                      {l.minutes} min · {fmtPct(l.pct)}
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-high">
+                    <div className="h-full rounded-full bg-primary" style={{ width: `${Math.min(100, l.pct)}%` }} />
+                  </div>
                 </div>
-                <div className="h-2 w-full overflow-hidden rounded bg-muted">
-                  <div className="h-full bg-primary" style={{ width: `${Math.min(100, l.pct)}%` }} />
-                </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
 
-          <div className="border-t border-border pt-3">
-            <p className="text-xs font-semibold text-foreground">Dokumenty WZ gotowe do Comarch ERP ({wzOrders.length})</p>
-            <div className="mt-2 space-y-1.5 text-xs">
+          <div className="border-t border-border/60 pt-4 space-y-2">
+            <h2 className="text-sm font-medium text-foreground">Dokumenty WZ ({wzOrders.length})</h2>
+            <div className="space-y-1.5 text-xs">
               {wzOrders.map((o) => (
-                <div key={o.id} className="flex justify-between rounded border border-border bg-background px-2.5 py-1.5 font-mono">
+                <div key={o.id} className="flex justify-between rounded-xl bg-background px-3 py-2 font-mono ring-1 ring-border/70">
                   <span>{o.wzNumber || o.id} · {o.article}</span>
-                  <span>OK: {o.qtyOk} / NOK: {o.qtyNok}</span>
+                  <span>OK {o.qtyOk} / NOK {o.qtyNok}</span>
                 </div>
               ))}
             </div>

@@ -1,11 +1,11 @@
-@import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap");
 @import "tailwindcss";
 
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -24,49 +24,63 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-surface: var(--surface);
+  --color-surface-high: var(--surface-high);
+  --color-primary-soft: var(--primary-soft);
+  --color-primary-soft-ink: var(--primary-soft-ink);
 }
 
+/* Google AI Studio · Material 3 Light */
 :root {
-  --background: #f5f6f8;
-  --foreground: #111418;
+  --background: #ffffff;
+  --surface: #f8f9fa;
+  --surface-high: #f0f4f9;
+  --foreground: #1f1f1f;
   --card: #ffffff;
-  --card-foreground: #111418;
+  --card-foreground: #1f1f1f;
   --popover: #ffffff;
-  --popover-foreground: #111418;
-  --primary: #c85223;
+  --popover-foreground: #1f1f1f;
+  --primary: #0b57d0;
   --primary-foreground: #ffffff;
-  --secondary: #ebedf2;
-  --secondary-foreground: #111418;
-  --muted: #eef0f4;
-  --muted-foreground: #596273;
-  --accent: #e6e9ef;
-  --accent-foreground: #111418;
-  --destructive: #be123c;
-  --border: #d8dde6;
-  --input: #cfd5e0;
-  --ring: #c85223;
+  --primary-soft: #d3e3fd;
+  --primary-soft-ink: #041e49;
+  --secondary: #f0f4f9;
+  --secondary-foreground: #1f1f1f;
+  --muted: #f1f3f4;
+  --muted-foreground: #5f6368;
+  --accent: #e8f0fe;
+  --accent-foreground: #041e49;
+  --destructive: #b3261e;
+  --border: #e3e3e3;
+  --input: #d2d6dc;
+  --ring: #0b57d0;
 }
 
+/* Google AI Studio · Material 3 Dark */
 .dark,
 :root[data-theme="dark"] {
-  --background: #0c0e12;
-  --foreground: #eef0f4;
-  --card: #13171e;
-  --card-foreground: #eef0f4;
-  --popover: #13171e;
-  --popover-foreground: #eef0f4;
-  --primary: #e06331;
-  --primary-foreground: #0c0e12;
-  --secondary: #1b202b;
-  --secondary-foreground: #eef0f4;
-  --muted: #181d26;
-  --muted-foreground: #8f98a8;
-  --accent: #202634;
-  --accent-foreground: #eef0f4;
-  --destructive: #f43f5e;
-  --border: #242b38;
-  --input: #2a3242;
-  --ring: #e06331;
+  --background: #131314;
+  --surface: #1e1f20;
+  --surface-high: #282a2c;
+  --foreground: #e3e3e3;
+  --card: #1e1f20;
+  --card-foreground: #e3e3e3;
+  --popover: #1e1f20;
+  --popover-foreground: #e3e3e3;
+  --primary: #a8c7fa;
+  --primary-foreground: #062e6f;
+  --primary-soft: #004a77;
+  --primary-soft-ink: #c2e7ff;
+  --secondary: #282a2c;
+  --secondary-foreground: #e3e3e3;
+  --muted: #282a2c;
+  --muted-foreground: #9aa0a6;
+  --accent: #282a2c;
+  --accent-foreground: #e3e3e3;
+  --destructive: #f2b8b5;
+  --border: #333537;
+  --input: #444746;
+  --ring: #a8c7fa;
 }
 
 @layer base {
@@ -75,6 +89,7 @@
   }
   body {
     @apply bg-background text-foreground font-sans antialiased;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
 }
 

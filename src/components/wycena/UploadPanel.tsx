@@ -1,4 +1,4 @@
-import { FileUp, Image as ImageIcon, Loader2, X } from 'lucide-react'
+import { FileUp, Loader2, X } from 'lucide-react'
 import { useRef, useState } from 'react'
 
 interface UploadPanelProps {
@@ -16,14 +16,14 @@ function fileToBase64(file: File): Promise<string> {
       const idx = res.indexOf(',')
       resolve(idx >= 0 ? res.slice(idx + 1) : res)
     }
-    reader.onerror = () => reject(new Error(`Nie udało się wczytać pliku ${file.name}`))
+    reader.onerror = () => reject(new Error(`Błąd pliku ${file.name}`))
     reader.readAsDataURL(file)
   })
 }
 
 export function UploadPanel({
-  title = 'Wgraj rysunki i zapytanie',
-  buttonLabel = 'Odczytaj dokumentację i utwórz wycenę',
+  title = 'Pliki',
+  buttonLabel = 'Analizuj pliki',
   defaultClientCode = '',
   onSubmitFiles,
 }: UploadPanelProps) {
@@ -50,75 +50,60 @@ export function UploadPanel({
       await onSubmitFiles({ clientCode: clientCode.trim(), files: encoded })
       setSelected([])
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Błąd podczas odczytu plików.')
+      setError(err instanceof Error ? err.message : 'Błąd odczytu')
     } finally {
       setBusy(false)
     }
   }
 
   return (
-    <div className="rounded-lg border border-border bg-card p-4">
+    <div
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => {
+        e.preventDefault()
+        addFiles(e.dataTransfer.files)
+      }}
+      className="rounded-2xl bg-surface px-4 py-3"
+    >
+      <input
+        ref={inputRef}
+        type="file"
+        multiple
+        accept=".pdf,.png,.jpg,.jpeg,.webp,.step,.stp,.dxf,.xlsx,.csv"
+        onChange={(e) => addFiles(e.target.files)}
+        className="hidden"
+      />
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h3 className="text-sm font-semibold text-foreground">{title}</h3>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            Obsługiwane formaty: PDF, PNG, JPG, WEBP, STEP, STP, DXF, XLSX, CSV. Wgraj pojedynczy rysunek albo cały pakiet jednego detalu.
-          </p>
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={() => inputRef.current?.click()}
+            className="inline-flex h-8 items-center gap-2 rounded-full bg-background px-3.5 text-xs font-medium text-foreground ring-1 ring-border transition-colors hover:bg-surface-high focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            <FileUp className="h-3.5 w-3.5 text-primary" />
+            <span>{title}</span>
+          </button>
+          <span className="text-xs text-muted-foreground">PDF · STEP · DXF · PNG · XLSX</span>
         </div>
-        <div className="flex items-center gap-2">
-          <label className="text-xs text-muted-foreground" htmlFor="upload-client-code">
-            Klient z CRM
-          </label>
-          <input
-            id="upload-client-code"
-            type="text"
-            placeholder="Przypisz z CRM np. KTR-A"
-            value={clientCode}
-            onChange={(e) => setClientCode(e.target.value)}
-            className="w-44 rounded-md border border-input bg-background px-2.5 py-1 text-xs font-mono text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-          />
-        </div>
-      </div>
 
-      <div
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={(e) => {
-          e.preventDefault()
-          addFiles(e.dataTransfer.files)
-        }}
-        className="mt-3 flex flex-col items-center justify-center rounded-md border border-dashed border-input bg-muted/40 px-4 py-5 text-center"
-      >
         <input
-          ref={inputRef}
-          type="file"
-          multiple
-          accept=".pdf,.png,.jpg,.jpeg,.webp,.step,.stp,.dxf,.xlsx,.csv"
-          onChange={(e) => addFiles(e.target.files)}
-          className="hidden"
+          id="upload-client-code"
+          type="text"
+          aria-label="Klient"
+          placeholder="Klient (np. KTR-A)"
+          value={clientCode}
+          onChange={(e) => setClientCode(e.target.value)}
+          className="h-8 w-44 rounded-full bg-background px-3.5 font-mono text-xs text-foreground ring-1 ring-border focus:outline-none focus:ring-2 focus:ring-ring"
         />
-        <div className="flex items-center gap-2 text-muted-foreground">
-          <ImageIcon className="h-5 w-5 text-primary" />
-          <FileUp className="h-5 w-5 text-primary" />
-        </div>
-        <p className="mt-2 text-xs text-foreground">
-          Upuść rysunek 2D, zdjęcie, model STEP, plik DXF lub arkusz zapytania
-        </p>
-        <button
-          type="button"
-          onClick={() => inputRef.current?.click()}
-          className="mt-2.5 rounded-md border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
-        >
-          Wybierz pliki z dysku
-        </button>
       </div>
 
       {selected.length > 0 && (
-        <div className="mt-3 space-y-2">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
           <div className="flex flex-wrap gap-1.5">
             {selected.map((f, idx) => (
               <span
                 key={`${f.name}-${idx}`}
-                className="inline-flex items-center gap-1.5 rounded border border-border bg-muted px-2 py-1 text-xs font-mono"
+                className="inline-flex items-center gap-1.5 rounded-full bg-background px-2.5 py-1 font-mono text-[11px] ring-1 ring-border"
               >
                 <span>{f.name}</span>
                 <button
@@ -127,7 +112,7 @@ export function UploadPanel({
                   aria-label={`Usuń ${f.name}`}
                   className="text-muted-foreground hover:text-foreground"
                 >
-                  <X className="h-3.5 w-3.5" />
+                  <X className="h-3 w-3" />
                 </button>
               </span>
             ))}
@@ -136,16 +121,16 @@ export function UploadPanel({
             type="button"
             disabled={busy}
             onClick={handleRun}
-            className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-ring"
+            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-medium text-primary-foreground transition-colors hover:opacity-90 disabled:opacity-60"
           >
             {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            <span>{busy ? 'Odczyt geometrii, OCR i weryfikacja kolizji...' : buttonLabel}</span>
+            <span>{busy ? 'Analiza...' : buttonLabel}</span>
           </button>
         </div>
       )}
 
       {error && (
-        <p className="mt-2 rounded-md border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+        <p className="mt-2 rounded-xl bg-[#FCE8E6] dark:bg-rose-950/40 px-3 py-2 text-xs text-[#B3261E] dark:text-rose-300">
           {error}
         </p>
       )}

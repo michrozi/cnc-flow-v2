@@ -1,5 +1,5 @@
 import { createFileRoute, useRouter } from '@tanstack/react-router'
-import { AlertTriangle, CheckCircle2, Lock, Package, Plus, Truck, Unlock, UserMinus } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Lock, Package, Plus, Truck, Unlock } from 'lucide-react'
 import { useState } from 'react'
 import { fmtPl } from '#/lib/format'
 import type { DispatchRule } from '#/lib/planner'
@@ -37,22 +37,17 @@ function PlanowaniePage() {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 rounded-md border border-emerald-500/40 bg-card px-4 py-2.5 text-xs font-medium text-foreground shadow-lg">
+        <div className="fixed bottom-5 right-5 z-50 rounded-full bg-foreground px-4 py-2 text-xs font-medium text-background shadow-md">
           {toast}
         </div>
       )}
 
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold text-foreground">Planowanie produkcji i zasobów</h1>
-          <p className="text-xs text-muted-foreground">
-            Moce skończone (2 tokarki = 1800 min/d · 7 frezarek = 6300 min/d), wielowarsztatowość 1:1 / 1:2 / 1:3, absencje, awarie i alerty stali −7 dni.
-          </p>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-[22px] font-medium tracking-[-0.02em] text-foreground">Plan</h1>
 
-        <div className="inline-flex rounded-md border border-border bg-card p-0.5 text-xs">
+        <div className="inline-flex rounded-full bg-surface p-1 text-xs">
           {(['EDD', 'TOC', 'SPT'] as DispatchRule[]).map((r) => (
             <button
               key={r}
@@ -60,138 +55,134 @@ function PlanowaniePage() {
               onClick={() => navigate({ search: { rule: r } })}
               className={
                 rule === r
-                  ? 'rounded px-3 py-1.5 font-semibold bg-primary text-primary-foreground'
-                  : 'rounded px-3 py-1.5 text-muted-foreground hover:text-foreground'
+                  ? 'rounded-full bg-primary-soft px-3.5 py-1.5 font-medium text-primary-soft-ink'
+                  : 'rounded-full px-3.5 py-1.5 text-muted-foreground transition-colors hover:text-foreground'
               }
             >
-              {r === 'EDD' ? 'Priorytet terminu (EDD)' : r === 'TOC' ? 'Wąskie gardło (TOC)' : 'Najkrótsze (SPT)'}
+              {r === 'EDD' ? 'Termin (EDD)' : r === 'TOC' ? 'Wąskie gardło (TOC)' : 'Najkrótsze (SPT)'}
             </button>
           ))}
         </div>
       </div>
 
-      {/* Live Capacity Cards */}
+      {/* Live Capacity Strip */}
       <div className="grid gap-3 sm:grid-cols-3">
-        <div className="rounded-lg border border-border bg-card p-4">
-          <p className="text-xs text-muted-foreground">Tokarki CNC (2 zm. × 7,5 h)</p>
-          <p className="mt-1 font-mono text-2xl font-semibold tabular-nums text-foreground">
-            {data.capacity.latheAvailMinDay}{' '}
-            <span className="text-sm font-normal text-muted-foreground">/ {data.capacity.latheBaseMinDay} min/d</span>
-          </p>
+        <div className="rounded-2xl bg-surface px-5 py-4">
+          <div className="text-xs text-muted-foreground">Tokarki</div>
+          <div className="mt-2 font-mono text-[24px] font-medium leading-none tabular-nums text-foreground">
+            {data.capacity.latheAvailMinDay}
+            <span className="ml-1 text-xs font-normal text-muted-foreground">/ {data.capacity.latheBaseMinDay} min</span>
+          </div>
         </div>
-        <div className="rounded-lg border border-border bg-card p-4">
-          <p className="text-xs text-muted-foreground">Frezarki CNC (2 zm. × 7,5 h)</p>
-          <p className="mt-1 font-mono text-2xl font-semibold tabular-nums text-foreground">
-            {data.capacity.millAvailMinDay}{' '}
-            <span className="text-sm font-normal text-muted-foreground">/ {data.capacity.millBaseMinDay} min/d</span>
-          </p>
+        <div className="rounded-2xl bg-surface px-5 py-4">
+          <div className="text-xs text-muted-foreground">Frezarki</div>
+          <div className="mt-2 font-mono text-[24px] font-medium leading-none tabular-nums text-foreground">
+            {data.capacity.millAvailMinDay}
+            <span className="ml-1 text-xs font-normal text-muted-foreground">/ {data.capacity.millBaseMinDay} min</span>
+          </div>
         </div>
-        <div className="rounded-lg border border-border bg-card p-4">
-          <p className="text-xs text-muted-foreground">Obsługa wielostanowiskowa</p>
-          <p className="mt-1 text-xs font-semibold text-foreground">{data.capacity.tendingNote}</p>
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            Wyłączone maszyny: <span className="font-mono text-foreground">{data.capacity.stoppedMachines.join(', ') || 'brak'}</span>
-          </p>
+        <div className="rounded-2xl bg-surface px-5 py-4">
+          <div className="text-xs text-muted-foreground">Obsługa</div>
+          <div className="mt-2 font-mono text-xs font-medium text-foreground">{data.capacity.tendingNote}</div>
+          <div className="mt-1.5 text-xs text-muted-foreground">
+            Postój: <span className="font-mono text-foreground">{data.capacity.stoppedMachines.join(', ') || 'brak'}</span>
+          </div>
         </div>
       </div>
 
-      {/* Main Production Schedule Table */}
-      <section className="rounded-lg border border-border bg-card overflow-hidden">
-        <div className="border-b border-border px-4 py-3 flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-foreground">Harmonogram zleceń produkcyjnych</h2>
-          <span className="text-xs text-muted-foreground">
-            Strefa zamrożona chroni bieżące zlecenia przed przestawianiem
-          </span>
-        </div>
-        <div className="overflow-x-auto">
+      {/* Production Schedule Table */}
+      <section className="rounded-2xl bg-surface p-5 space-y-3">
+        <h2 className="text-sm font-medium text-foreground">Zlecenia</h2>
+        <div className="overflow-x-auto rounded-xl bg-background ring-1 ring-border/70">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-border bg-muted/50 text-muted-foreground">
+            <thead className="border-b border-border/70 text-muted-foreground">
               <tr>
-                <th className="px-3 py-2 font-medium">Zlecenie i detal</th>
-                <th className="px-3 py-2 font-medium">Maszyna</th>
-                <th className="px-3 py-2 font-medium text-right">Ilość / cykl</th>
-                <th className="px-3 py-2 font-medium text-center">Obsługa</th>
-                <th className="px-3 py-2 font-medium text-right">Start → Koniec</th>
-                <th className="px-3 py-2 font-medium text-right">Termin / zapas</th>
-                <th className="px-3 py-2 font-medium">Stal (−7d) i kurier</th>
-                <th className="px-3 py-2 font-medium text-right">Blokada</th>
+                <th className="px-3.5 py-2.5 font-medium">Zlecenie</th>
+                <th className="px-3 py-2.5 font-medium">Maszyna</th>
+                <th className="px-3 py-2.5 font-medium text-right">Partia</th>
+                <th className="px-3 py-2.5 font-medium text-center">Obsługa</th>
+                <th className="px-3 py-2.5 font-medium text-right">Okno</th>
+                <th className="px-3 py-2.5 font-medium text-right">Zapas</th>
+                <th className="px-3 py-2.5 font-medium">Logistyka</th>
+                <th className="px-3.5 py-2.5 font-medium text-right">Blokada</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border">
+            <tbody className="divide-y divide-border/60">
               {data.rows.map((r) => (
-                <tr key={r.order.id} className="bg-card">
-                  <td className="px-3 py-2.5">
-                    <p className="font-mono font-semibold text-primary">
-                      {r.order.id} · {r.order.article}
-                    </p>
-                    <p className="text-foreground">{r.order.title}</p>
+                <tr key={r.order.id}>
+                  <td className="px-3.5 py-3">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono font-medium text-primary">{r.order.id}</span>
+                      <span className="font-mono text-muted-foreground">{r.order.article}</span>
+                    </div>
+                    <p className="mt-0.5 text-foreground">{r.order.title}</p>
                     <p className="text-[11px] text-muted-foreground">
-                      Klient {r.order.clientCode} · {r.order.material}
+                      {r.order.clientCode} · {r.order.material}
                     </p>
                   </td>
-                  <td className="px-3 py-2.5 font-mono font-semibold">{r.order.machineCode}</td>
-                  <td className="px-3 py-2.5 text-right font-mono tabular-nums">
+                  <td className="px-3 py-3 font-mono font-medium">{r.order.machineCode}</td>
+                  <td className="px-3 py-3 text-right font-mono tabular-nums whitespace-nowrap">
                     <p>{r.order.qty} szt. ({r.order.qtyOk} OK)</p>
                     <p className="text-[11px] text-muted-foreground">
-                      Tj {fmtPl(r.order.cycleMin)} min · suma {r.totalNeedMin} min
+                      {fmtPl(r.order.cycleMin)} min · {r.totalNeedMin} min
                     </p>
                   </td>
-                  <td className="px-3 py-2.5 text-center">
-                    <span className="rounded border border-border bg-muted px-2 py-0.5 font-mono text-[11px] font-semibold">
+                  <td className="px-3 py-3 text-center whitespace-nowrap">
+                    <span className="rounded-full bg-surface-high px-2.5 py-0.5 font-mono text-[11px] font-medium">
                       {r.tendingRatio}
                     </span>
                   </td>
-                  <td className="px-3 py-2.5 text-right font-mono tabular-nums">
+                  <td className="px-3 py-3 text-right font-mono tabular-nums whitespace-nowrap">
                     D+{fmtPl(r.startDay, 1)} → D+{fmtPl(r.finishWithCoopDay, 1)}
                     {r.order.coopDays > 0 && (
-                      <p className="text-[10px] text-muted-foreground">+{r.order.coopDays} d kooperacja</p>
+                      <p className="text-[10px] text-muted-foreground">+{r.order.coopDays} d koop.</p>
                     )}
                   </td>
-                  <td className="px-3 py-2.5 text-right font-mono tabular-nums">
+                  <td className="px-3 py-3 text-right font-mono tabular-nums whitespace-nowrap">
                     <span
                       className={
                         r.onTime
-                          ? 'inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-emerald-700 dark:text-emerald-300'
-                          : 'inline-flex items-center gap-1 rounded border border-rose-500/40 bg-rose-500/10 px-2 py-0.5 text-rose-700 dark:text-rose-300'
+                          ? 'inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[#E6F4EA] dark:bg-emerald-950/50 px-2.5 py-0.5 text-[#146C2E] dark:text-emerald-300'
+                          : 'inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[#FCE8E6] dark:bg-rose-950/50 px-2.5 py-0.5 text-[#B3261E] dark:text-rose-300'
                       }
                     >
-                      {r.onTime ? <CheckCircle2 className="h-3 w-3" /> : <AlertTriangle className="h-3 w-3" />}
+                      {r.onTime ? <CheckCircle2 className="h-3 w-3 shrink-0" /> : <AlertTriangle className="h-3 w-3 shrink-0" />}
                       {r.slackDays >= 0 ? `+${fmtPl(r.slackDays, 1)} d` : `${fmtPl(r.slackDays, 1)} d`}
                     </span>
                   </td>
-                  <td className="px-3 py-2.5">
+                  <td className="px-3 py-3">
                     <div className="flex flex-wrap gap-1.5">
                       <button
                         type="button"
-                        onClick={() => act('toggle_steel', { id: r.order.id }, `Zaktualizowano status stali dla ${r.order.id}.`)}
+                        onClick={() => act('toggle_steel', { id: r.order.id }, `Stal ${r.order.id}`)}
                         className={
                           r.order.steelOrdered
-                            ? 'inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 text-[11px] text-emerald-700 dark:text-emerald-300'
-                            : 'inline-flex items-center gap-1 rounded border border-amber-500/50 bg-amber-500/15 px-2 py-1 text-[11px] font-semibold text-amber-800 dark:text-amber-300'
+                            ? 'inline-flex items-center gap-1 rounded-full bg-[#E6F4EA] dark:bg-emerald-950/50 px-2.5 py-1 text-[11px] font-medium text-[#146C2E] dark:text-emerald-300'
+                            : 'inline-flex items-center gap-1 rounded-full bg-[#FEF7E0] dark:bg-amber-950/50 px-2.5 py-1 text-[11px] font-medium text-[#B06000] dark:text-amber-300'
                         }
                       >
                         <Package className="h-3 w-3" />
-                        <span>{r.order.steelOrdered ? 'Stal zamówiona' : 'Zamów stal'}</span>
+                        <span>{r.order.steelOrdered ? 'Stal OK' : 'Zamów stal'}</span>
                       </button>
                       <button
                         type="button"
-                        onClick={() => act('toggle_dhl', { id: r.order.id }, `Zaktualizowano zlecenie kuriera DHL dla ${r.order.id}.`)}
+                        onClick={() => act('toggle_dhl', { id: r.order.id }, `DHL ${r.order.id}`)}
                         className={
                           r.order.dhlBooked
-                            ? 'inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 text-[11px] text-emerald-700 dark:text-emerald-300'
-                            : 'inline-flex items-center gap-1 rounded border border-border bg-background px-2 py-1 text-[11px] text-muted-foreground hover:text-foreground'
+                            ? 'inline-flex items-center gap-1 rounded-full bg-[#E6F4EA] dark:bg-emerald-950/50 px-2.5 py-1 text-[11px] font-medium text-[#146C2E] dark:text-emerald-300'
+                            : 'inline-flex items-center gap-1 rounded-full bg-surface px-2.5 py-1 text-[11px] text-muted-foreground hover:text-foreground'
                         }
                       >
                         <Truck className="h-3 w-3" />
-                        <span>{r.order.dhlBooked ? 'DHL zamówiony' : 'Zamów DHL'}</span>
+                        <span>{r.order.dhlBooked ? 'DHL OK' : 'DHL'}</span>
                       </button>
                     </div>
                   </td>
-                  <td className="px-3 py-2.5 text-right">
+                  <td className="px-3.5 py-3 text-right">
                     <button
                       type="button"
-                      onClick={() => act('toggle_frozen', { id: r.order.id }, `Przełączono strefę zamrożoną dla ${r.order.id}.`)}
-                      className="inline-flex items-center gap-1 rounded border border-border bg-background px-2 py-1 text-[11px] hover:bg-muted"
+                      onClick={() => act('toggle_frozen', { id: r.order.id }, `Blokada ${r.order.id}`)}
+                      className="inline-flex items-center gap-1 rounded-full bg-surface px-2.5 py-1 text-[11px] text-foreground hover:bg-surface-high"
                     >
                       {r.order.frozen ? <Lock className="h-3 w-3 text-primary" /> : <Unlock className="h-3 w-3 text-muted-foreground" />}
                       <span>{r.order.frozen ? 'Zamrożone' : 'Luźne'}</span>
@@ -204,42 +195,39 @@ function PlanowaniePage() {
         </div>
       </section>
 
-      {/* Variables: Employee Absences & Machine Breakdowns */}
-      <div className="grid gap-5 lg:grid-cols-2">
-        <section className="rounded-lg border border-border bg-card p-4 space-y-3">
-          <div className="flex items-center gap-2">
-            <UserMinus className="h-4 w-4 text-primary" />
-            <h2 className="text-sm font-semibold text-foreground">Absencje i urlopy operatorów</h2>
-          </div>
+      {/* Absences & Breakdowns */}
+      <div className="grid gap-6 lg:grid-cols-2">
+        <section className="rounded-2xl bg-surface p-5 space-y-3.5">
+          <h2 className="text-sm font-medium text-foreground">Nieobecności</h2>
           <div className="space-y-2">
             {data.absences.map((a) => (
-              <div key={a.id} className="flex items-center justify-between rounded border border-border bg-background px-3 py-2 text-xs">
+              <div key={a.id} className="flex items-center justify-between rounded-xl bg-background px-3.5 py-2.5 text-xs ring-1 ring-border/70">
                 <div>
-                  <span className="font-mono font-semibold text-foreground">{a.operatorCode}</span> · {a.kind} ({a.daysCount} dni)
-                  {a.note && <span className="text-muted-foreground"> — {a.note}</span>}
+                  <span className="font-mono font-medium text-foreground">{a.operatorCode}</span> · {a.kind} ({a.daysCount} d)
+                  {a.note && <span className="text-muted-foreground"> · {a.note}</span>}
                 </div>
                 <button
                   type="button"
-                  onClick={() => act('toggle_absence', { id: a.id }, `Zaktualizowano obecność ${a.operatorCode}.`)}
-                  className="rounded border border-border bg-card px-2 py-1 text-[11px] hover:bg-muted"
+                  onClick={() => act('toggle_absence', { id: a.id }, `Obecność ${a.operatorCode}`)}
+                  className="rounded-full bg-surface px-2.5 py-1 text-[11px] font-medium text-foreground hover:bg-surface-high"
                 >
-                  {a.active ? 'Wrócił do pracy' : 'Aktywuj absencję'}
+                  {a.active ? 'Wrócił' : 'Aktywuj'}
                 </button>
               </div>
             ))}
           </div>
           <div className="flex flex-wrap gap-2 text-xs">
-            <input value={absOp} onChange={(e) => setAbsOp(e.target.value)} className="w-24 rounded border border-input bg-background px-2 py-1 font-mono" />
-            <select value={absKind} onChange={(e) => setAbsKind(e.target.value)} className="rounded border border-input bg-background px-2 py-1">
+            <input value={absOp} onChange={(e) => setAbsOp(e.target.value)} className="h-8 w-24 rounded-xl bg-background px-2.5 font-mono ring-1 ring-border" />
+            <select value={absKind} onChange={(e) => setAbsKind(e.target.value)} className="h-8 rounded-xl bg-background px-2.5 ring-1 ring-border">
               <option>Urlop</option>
-              <option>L4 / chorobowe</option>
+              <option>L4</option>
               <option>Szkolenie</option>
             </select>
-            <input type="number" value={absDays} onChange={(e) => setAbsDays(Number(e.target.value) || 1)} className="w-16 rounded border border-input bg-background px-2 py-1 font-mono" />
+            <input type="number" value={absDays} onChange={(e) => setAbsDays(Number(e.target.value) || 1)} className="h-8 w-16 rounded-xl bg-background px-2.5 font-mono ring-1 ring-border" />
             <button
               type="button"
-              onClick={() => act('add_absence', { operatorCode: absOp, kind: absKind, daysCount: absDays }, `Dodano absencję ${absOp} — przeliczono moce hali.`)}
-              className="inline-flex items-center gap-1 rounded bg-primary px-3 py-1 font-semibold text-primary-foreground"
+              onClick={() => act('add_absence', { operatorCode: absOp, kind: absKind, daysCount: absDays }, `Dodano ${absOp}`)}
+              className="inline-flex h-8 items-center gap-1 rounded-full bg-primary px-3.5 font-medium text-primary-foreground"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>Dodaj</span>
@@ -247,26 +235,23 @@ function PlanowaniePage() {
           </div>
         </section>
 
-        <section className="rounded-lg border border-border bg-card p-4 space-y-3">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="h-4 w-4 text-rose-600 dark:text-rose-400" />
-            <h2 className="text-sm font-semibold text-foreground">Zgłoszenia usterek i przestoje maszyn</h2>
-          </div>
+        <section className="rounded-2xl bg-surface p-5 space-y-3.5">
+          <h2 className="text-sm font-medium text-foreground">Usterki</h2>
           <div className="space-y-2">
             {data.breakdowns.map((b) => (
-              <div key={b.id} className="flex items-start justify-between gap-2 rounded border border-border bg-background p-3 text-xs">
+              <div key={b.id} className="flex items-start justify-between gap-2 rounded-xl bg-background p-3.5 text-xs ring-1 ring-border/70">
                 <div>
-                  <p className="font-semibold text-foreground">
+                  <p className="font-medium text-foreground">
                     <span className="font-mono text-primary">{b.machineCode}</span> ·{' '}
-                    {b.severity === 'zatrzymac_maszyne' ? 'Zatrzymać maszynę' : 'Może pracować'} ({b.status})
+                    {b.severity === 'zatrzymac_maszyne' ? 'Zatrzymana' : 'Może pracować'}
                   </p>
                   <p className="mt-0.5 text-muted-foreground">{b.symptom}</p>
                 </div>
                 {b.status === 'otwarta' && (
                   <button
                     type="button"
-                    onClick={() => act('resolve_breakdown', { id: b.id }, `Zamknięto zgłoszenie ${b.machineCode} — maszyna wraca do planu.`)}
-                    className="shrink-0 rounded border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300"
+                    onClick={() => act('resolve_breakdown', { id: b.id }, `Naprawiono ${b.machineCode}`)}
+                    className="shrink-0 rounded-full bg-[#E6F4EA] dark:bg-emerald-950/50 px-3 py-1 text-[11px] font-medium text-[#146C2E] dark:text-emerald-300"
                   >
                     Naprawiono
                   </button>
