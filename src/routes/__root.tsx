@@ -19,11 +19,8 @@ export const Route = createRootRoute({
   }),
   notFoundComponent: () => (
     <div className="mx-auto max-w-md py-24 text-center">
-      <p className="text-base font-medium text-foreground">Nie ma takiej strony</p>
-      <Link
-        to="/"
-        className="mt-4 inline-flex items-center rounded-full bg-primary px-5 py-2 text-sm font-medium text-primary-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-      >
+      <p className="text-base font-semibold text-foreground">Nie ma takiej strony</p>
+      <Link to="/" className="ui-btn ui-btn-primary mt-4">
         Pulpit
       </Link>
     </div>
@@ -41,14 +38,14 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         <HeadContent />
       </head>
-      <body className="min-h-screen bg-background text-foreground font-sans antialiased">
+      <body className="min-h-screen bg-background text-foreground font-sans text-sm antialiased">
         {isStandaloneApk ? (
           children
         ) : (
           <div className="min-h-screen lg:flex">
             <Header />
-            <main className="min-w-0 flex-1 px-5 py-6 sm:px-8 lg:px-10 lg:py-7">
-              <div className="mx-auto max-w-[1280px]">{children}</div>
+            <main className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-7">
+              <div className="mx-auto max-w-[1320px]">{children}</div>
             </main>
           </div>
         )}

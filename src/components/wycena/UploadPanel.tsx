@@ -22,8 +22,8 @@ function fileToBase64(file: File): Promise<string> {
 }
 
 export function UploadPanel({
-  title = 'Pliki',
-  buttonLabel = 'Analizuj pliki',
+  title = 'Wgraj pliki',
+  buttonLabel = 'Analizuj',
   defaultClientCode = '',
   onSubmitFiles,
 }: UploadPanelProps) {
@@ -63,7 +63,7 @@ export function UploadPanel({
         e.preventDefault()
         addFiles(e.dataTransfer.files)
       }}
-      className="rounded-2xl bg-surface px-4 py-3"
+      className="ui-panel px-4 py-3"
     >
       <input
         ref={inputRef}
@@ -75,12 +75,8 @@ export function UploadPanel({
       />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            onClick={() => inputRef.current?.click()}
-            className="inline-flex h-8 items-center gap-2 rounded-full bg-background px-3.5 text-xs font-medium text-foreground ring-1 ring-border transition-colors hover:bg-surface-high focus-visible:outline-2 focus-visible:outline-ring"
-          >
-            <FileUp className="h-3.5 w-3.5 text-primary" />
+          <button type="button" onClick={() => inputRef.current?.click()} className="ui-btn ui-btn-secondary">
+            <FileUp className="h-4 w-4 shrink-0 text-primary" />
             <span>{title}</span>
           </button>
           <span className="text-xs text-muted-foreground">PDF · STEP · DXF · PNG · XLSX</span>
@@ -93,18 +89,15 @@ export function UploadPanel({
           placeholder="Klient (np. KTR-A)"
           value={clientCode}
           onChange={(e) => setClientCode(e.target.value)}
-          className="h-8 w-44 rounded-full bg-background px-3.5 font-mono text-xs text-foreground ring-1 ring-border focus:outline-none focus:ring-2 focus:ring-ring"
+          className="ui-input w-full sm:w-52 font-mono"
         />
       </div>
 
       {selected.length > 0 && (
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
-          <div className="flex flex-wrap gap-1.5">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
+          <div className="flex flex-wrap gap-2">
             {selected.map((f, idx) => (
-              <span
-                key={`${f.name}-${idx}`}
-                className="inline-flex items-center gap-1.5 rounded-full bg-background px-2.5 py-1 font-mono text-[11px] ring-1 ring-border"
-              >
+              <span key={`${f.name}-${idx}`} className="ui-badge border border-border bg-surface font-mono text-foreground">
                 <span>{f.name}</span>
                 <button
                   type="button"
@@ -112,7 +105,7 @@ export function UploadPanel({
                   aria-label={`Usuń ${f.name}`}
                   className="text-muted-foreground hover:text-foreground"
                 >
-                  <X className="h-3 w-3" />
+                  <X className="h-3.5 w-3.5" />
                 </button>
               </span>
             ))}
@@ -121,16 +114,16 @@ export function UploadPanel({
             type="button"
             disabled={busy}
             onClick={handleRun}
-            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-medium text-primary-foreground transition-colors hover:opacity-90 disabled:opacity-60"
+            className="ui-btn ui-btn-primary disabled:opacity-60"
           >
-            {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            {busy && <Loader2 className="h-4 w-4 animate-spin" />}
             <span>{busy ? 'Analiza...' : buttonLabel}</span>
           </button>
         </div>
       )}
 
       {error && (
-        <p className="mt-2 rounded-xl bg-[#FCE8E6] dark:bg-rose-950/40 px-3 py-2 text-xs text-[#B3261E] dark:text-rose-300">
+        <p className="mt-3 rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-700 dark:text-rose-300">
           {error}
         </p>
       )}

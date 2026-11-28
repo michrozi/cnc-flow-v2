@@ -6,10 +6,12 @@ import {
   FolderArchive,
   Inbox,
   LayoutDashboard,
+  Menu,
   Moon,
   Settings,
   Smartphone,
   Sun,
+  X,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { ArsLogo } from './ArsLogo'
@@ -27,10 +29,15 @@ const NAV_ITEMS = [
 export default function Header() {
   const loc = useLocation()
   const [dark, setDark] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
 
   useEffect(() => {
     setDark(document.documentElement.classList.contains('dark'))
   }, [])
+
+  useEffect(() => {
+    setMenuOpen(false)
+  }, [loc.pathname])
 
   function toggleTheme() {
     const next = !dark
@@ -49,20 +56,17 @@ export default function Header() {
 
   return (
     <>
-      {/* Desktop: Google AI Studio Left Navigation Rail */}
+      {/* Desktop Sidebar (lg+) */}
       <aside
         aria-label="Nawigacja"
-        className="hidden lg:flex lg:w-[224px] lg:shrink-0 lg:flex-col lg:justify-between bg-surface border-r border-border/70 px-3 py-4 sticky top-0 h-screen"
+        className="hidden lg:flex lg:w-[232px] lg:shrink-0 lg:flex-col lg:justify-between border-r border-border bg-card px-3 py-4 sticky top-0 h-screen"
       >
-        <div className="space-y-6">
-          <Link
-            to="/"
-            className="flex items-center px-3 py-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring rounded-lg"
-          >
+        <div className="space-y-5">
+          <Link to="/" className="flex items-center px-2.5 py-1 rounded-md focus-visible:outline-2 focus-visible:outline-ring">
             <ArsLogo className="h-7 w-auto text-foreground" />
           </Link>
 
-          <nav className="space-y-0.5">
+          <nav className="space-y-1">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon
               const active = item.exact
@@ -74,11 +78,11 @@ export default function Header() {
                   to={item.to}
                   className={
                     active
-                      ? 'flex h-9 items-center gap-3 rounded-full bg-primary-soft px-3.5 text-[13.5px] font-medium text-primary-soft-ink focus-visible:outline-2 focus-visible:outline-ring'
-                      : 'flex h-9 items-center gap-3 rounded-full px-3.5 text-[13.5px] font-normal text-muted-foreground transition-colors hover:bg-surface-high hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring'
+                      ? 'flex h-9 items-center gap-3 rounded-md bg-primary-soft px-3 text-sm font-semibold text-primary-soft-ink'
+                      : 'flex h-9 items-center gap-3 rounded-md px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-surface hover:text-foreground'
                   }
                 >
-                  <Icon className="h-[17px] w-[17px] shrink-0" strokeWidth={active ? 2 : 1.75} />
+                  <Icon className="h-4 w-4 shrink-0" />
                   <span>{item.label}</span>
                 </Link>
               )
@@ -86,67 +90,79 @@ export default function Header() {
           </nav>
         </div>
 
-        <div className="space-y-1 border-t border-border/60 pt-3">
+        <div className="space-y-1 border-t border-border pt-3">
           <Link
             to="/apk"
-            className="flex h-9 items-center gap-3 rounded-full px-3.5 text-[13.5px] text-muted-foreground transition-colors hover:bg-surface-high hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+            className="flex h-9 items-center gap-3 rounded-md px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-surface hover:text-foreground"
           >
-            <Smartphone className="h-[17px] w-[17px] shrink-0" strokeWidth={1.75} />
+            <Smartphone className="h-4 w-4 shrink-0" />
             <span>Hala</span>
           </Link>
           <button
             type="button"
             onClick={toggleTheme}
-            className="flex h-9 w-full items-center gap-3 rounded-full px-3.5 text-[13.5px] text-muted-foreground transition-colors hover:bg-surface-high hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+            className="flex h-9 w-full items-center gap-3 rounded-md px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-surface hover:text-foreground"
           >
-            {dark ? <Sun className="h-[17px] w-[17px]" strokeWidth={1.75} /> : <Moon className="h-[17px] w-[17px]" strokeWidth={1.75} />}
+            {dark ? <Sun className="h-4 w-4 shrink-0" /> : <Moon className="h-4 w-4 shrink-0" />}
             <span>{dark ? 'Jasny' : 'Ciemny'}</span>
           </button>
         </div>
       </aside>
 
-      {/* Mobile / Tablet Top Bar */}
-      <header className="sticky top-0 z-30 flex lg:hidden items-center justify-between gap-3 border-b border-border bg-surface/95 px-4 h-13 backdrop-blur-sm">
-        <Link to="/" className="shrink-0">
-          <ArsLogo className="h-6 w-auto text-foreground" />
-        </Link>
-        <nav className="flex items-center gap-1 overflow-x-auto">
-          {NAV_ITEMS.map((item) => {
-            const active = item.exact
-              ? loc.pathname === item.to
-              : loc.pathname === item.to || loc.pathname.startsWith(`${item.to}/`)
-            return (
-              <Link
-                key={item.to}
-                to={item.to}
-                className={
-                  active
-                    ? 'whitespace-nowrap rounded-full bg-primary-soft px-3 py-1 text-xs font-medium text-primary-soft-ink'
-                    : 'whitespace-nowrap rounded-full px-3 py-1 text-xs text-muted-foreground hover:bg-surface-high'
-                }
-              >
-                {item.label}
-              </Link>
-            )
-          })}
-        </nav>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <Link
-            to="/apk"
-            aria-label="Hala"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground hover:bg-surface-high"
-          >
-            <Smartphone className="h-4 w-4" />
+      {/* Mobile & Tablet Header (< lg) with clean Drawer Menu */}
+      <header className="sticky top-0 z-40 border-b border-border bg-card lg:hidden">
+        <div className="flex h-14 items-center justify-between px-4 sm:px-6">
+          <Link to="/" className="flex items-center">
+            <ArsLogo className="h-6 w-auto text-foreground" />
           </Link>
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label={dark ? 'Jasny' : 'Ciemny'}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground hover:bg-surface-high"
-          >
-            {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-          </button>
+          <div className="flex items-center gap-2">
+            <Link to="/apk" className="ui-btn ui-btn-secondary px-3">
+              <Smartphone className="h-4 w-4 shrink-0" />
+              <span>Hala</span>
+            </Link>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={dark ? 'Jasny' : 'Ciemny'}
+              className="ui-icon-btn"
+            >
+              {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => setMenuOpen((v) => !v)}
+              aria-label="Menu"
+              className="ui-icon-btn"
+            >
+              {menuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+            </button>
+          </div>
         </div>
+
+        {menuOpen && (
+          <nav className="border-t border-border bg-card px-4 py-3 grid gap-1 sm:grid-cols-2">
+            {NAV_ITEMS.map((item) => {
+              const Icon = item.icon
+              const active = item.exact
+                ? loc.pathname === item.to
+                : loc.pathname === item.to || loc.pathname.startsWith(`${item.to}/`)
+              return (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  className={
+                    active
+                      ? 'flex h-10 items-center gap-3 rounded-md bg-primary-soft px-3 text-sm font-semibold text-primary-soft-ink'
+                      : 'flex h-10 items-center gap-3 rounded-md px-3 text-sm font-medium text-foreground hover:bg-surface'
+                  }
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span>{item.label}</span>
+                </Link>
+              )
+            })}
+          </nav>
+        )}
       </header>
     </>
   )

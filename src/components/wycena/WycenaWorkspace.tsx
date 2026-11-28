@@ -155,14 +155,14 @@ export function WycenaWorkspace({ data }: { data: Awaited<ReturnType<typeof fetc
   return (
     <div className="space-y-6">
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 rounded-full bg-foreground px-4 py-2 text-xs font-medium text-background shadow-md">
+        <div className="fixed bottom-5 right-5 z-50 rounded-md bg-foreground px-4 py-2.5 text-sm font-medium text-background shadow-md">
           {toast}
         </div>
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-[22px] font-medium tracking-[-0.02em] text-foreground">Wyceny</h1>
-        <div className="flex flex-wrap items-center gap-1.5">
+        <h1 className="text-xl font-semibold tracking-tight text-foreground">Wyceny</h1>
+        <div className="inline-flex flex-wrap gap-1.5">
           {data.quotesList.map((q) => (
             <button
               key={q.id}
@@ -170,8 +170,8 @@ export function WycenaWorkspace({ data }: { data: Awaited<ReturnType<typeof fetc
               onClick={() => navigate({ to: '/wycena/$id', params: { id: q.id } })}
               className={
                 q.id === data.quote?.id
-                  ? 'h-8 rounded-full bg-primary-soft px-3.5 font-mono text-xs font-medium text-primary-soft-ink'
-                  : 'h-8 rounded-full bg-surface px-3.5 font-mono text-xs text-muted-foreground transition-colors hover:bg-surface-high hover:text-foreground'
+                  ? 'ui-btn ui-btn-tonal font-mono font-semibold'
+                  : 'ui-btn ui-btn-secondary font-mono'
               }
             >
               {q.id}
@@ -254,10 +254,10 @@ export function WycenaWorkspace({ data }: { data: Awaited<ReturnType<typeof fetc
             setSelectedQty={setSelectedQty}
           />
 
-          <section className="rounded-2xl bg-surface p-5">
-            <div className="grid gap-4 md:grid-cols-3">
+          <section className="ui-panel p-5">
+            <div className="grid gap-4 sm:grid-cols-3">
               <div>
-                <label className="text-xs text-muted-foreground" htmlFor="lead-days">
+                <label className="block text-xs font-medium text-muted-foreground" htmlFor="lead-days">
                   Termin [dni] · plan {data.rccpLeadDays} d
                 </label>
                 <input
@@ -265,58 +265,54 @@ export function WycenaWorkspace({ data }: { data: Awaited<ReturnType<typeof fetc
                   type="number"
                   value={leadDays}
                   onChange={(e) => setLeadDays(Math.max(1, Number(e.target.value) || 1))}
-                  className="mt-1.5 h-9 w-full rounded-xl bg-background px-3 font-mono text-xs tabular-nums ring-1 ring-border focus:outline-none focus:ring-2 focus:ring-ring"
+                  className="ui-input mt-1.5 w-full font-mono tabular-nums"
                 />
               </div>
               <div>
-                <label className="text-xs text-muted-foreground" htmlFor="warranty-terms">Gwarancja</label>
+                <label className="block text-xs font-medium text-muted-foreground" htmlFor="warranty-terms">Gwarancja</label>
                 <input
                   id="warranty-terms"
                   type="text"
                   value={warrantyTerms}
                   onChange={(e) => setWarrantyTerms(e.target.value)}
-                  className="mt-1.5 h-9 w-full rounded-xl bg-background px-3 text-xs ring-1 ring-border focus:outline-none focus:ring-2 focus:ring-ring"
+                  className="ui-input mt-1.5 w-full"
                 />
               </div>
               <div>
-                <label className="text-xs text-muted-foreground" htmlFor="payment-terms">Płatność</label>
+                <label className="block text-xs font-medium text-muted-foreground" htmlFor="payment-terms">Płatność</label>
                 <input
                   id="payment-terms"
                   type="text"
                   value={paymentTerms}
                   onChange={(e) => setPaymentTerms(e.target.value)}
-                  className="mt-1.5 h-9 w-full rounded-xl bg-background px-3 text-xs ring-1 ring-border focus:outline-none focus:ring-2 focus:ring-ring"
+                  className="ui-input mt-1.5 w-full"
                 />
               </div>
             </div>
 
-            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-4">
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <span className="rounded-full bg-surface-high px-2.5 py-1 text-foreground">{quoteStatus}</span>
-                <span className="font-mono text-foreground">{clientCode || 'Przypisz klienta'}</span>
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+              <div className="flex items-center gap-2.5 text-sm">
+                <span className="ui-badge border border-border bg-surface text-foreground">{quoteStatus}</span>
+                <span className="font-mono font-medium text-foreground">{clientCode || 'Przypisz klienta'}</span>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => handlePersist()}
-                  className="h-9 rounded-full bg-background px-4 text-xs font-medium text-foreground ring-1 ring-border transition-colors hover:bg-surface-high"
-                >
+                <button type="button" onClick={() => handlePersist()} className="ui-btn ui-btn-secondary">
                   Zapisz
                 </button>
                 <button
                   type="button"
                   onClick={() => handlePersist('do_akceptacji')}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary-soft px-4 text-xs font-medium text-primary-soft-ink transition-colors hover:opacity-85"
+                  className="ui-btn ui-btn-tonal font-semibold"
                 >
-                  <Check className="h-3.5 w-3.5" />
+                  <Check className="h-4 w-4 shrink-0" />
                   <span>Do akceptacji</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => handlePersist('wyslana')}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-medium text-primary-foreground transition-colors hover:opacity-90"
+                  className="ui-btn ui-btn-primary font-semibold"
                 >
-                  <Send className="h-3.5 w-3.5" />
+                  <Send className="h-4 w-4 shrink-0" />
                   <span>Wyślij</span>
                 </button>
               </div>
@@ -327,7 +323,7 @@ export function WycenaWorkspace({ data }: { data: Awaited<ReturnType<typeof fetc
 
       {zoomOpen && part?.previewUrl && (
         <div onClick={() => setZoomOpen(false)} className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <div onClick={(e) => e.stopPropagation()} className="max-h-[92vh] max-w-[92vw] overflow-auto rounded-2xl bg-white p-3">
+          <div onClick={(e) => e.stopPropagation()} className="max-h-[92vh] max-w-[92vw] overflow-auto rounded-lg bg-white p-3">
             <img src={part.previewUrl} alt={part.article} className="max-h-[84vh] w-auto object-contain" />
           </div>
         </div>

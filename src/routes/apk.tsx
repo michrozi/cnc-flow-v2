@@ -114,13 +114,12 @@ function StandaloneApkPage() {
 
   return (
     <div className="min-h-screen bg-background text-foreground flex flex-col">
-      {/* Native Material 3 Top App Bar */}
-      <header className="sticky top-0 z-20 flex h-14 items-center justify-between bg-surface px-4 border-b border-border/70">
+      <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-border bg-card px-4">
         <div className="flex items-center gap-3">
-          <ArsLogo compact className="h-5 w-auto text-foreground" />
-          <div>
-            <p className="text-sm font-medium leading-tight">Karta pracy</p>
-            <p className="font-mono text-[11px] text-muted-foreground">{operatorCode} · {machineCode}</p>
+          <ArsLogo className="h-6 w-auto text-foreground" />
+          <div className="border-l border-border pl-3">
+            <p className="text-sm font-semibold leading-tight">Karta pracy</p>
+            <p className="font-mono text-xs text-muted-foreground">{operatorCode} · {machineCode}</p>
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -128,7 +127,7 @@ function StandaloneApkPage() {
             aria-label="Operator"
             value={operatorCode}
             onChange={(e) => setOperatorCode(e.target.value)}
-            className="h-9 rounded-full bg-background px-3 font-mono text-xs font-medium ring-1 ring-border"
+            className="ui-select font-mono font-semibold"
           >
             {OPERATORS.map((op) => (
               <option key={op} value={op}>{op}</option>
@@ -137,7 +136,7 @@ function StandaloneApkPage() {
           <Link
             to="/"
             aria-label="Pulpit"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-background text-muted-foreground ring-1 ring-border"
+            className="ui-icon-btn"
           >
             <ArrowLeft className="h-4 w-4" />
           </Link>
@@ -146,18 +145,18 @@ function StandaloneApkPage() {
 
       <main className="mx-auto w-full max-w-md flex-1 space-y-4 p-4 pb-24">
         {banner && (
-          <div className="rounded-full bg-foreground px-4 py-2 text-center text-xs font-medium text-background">
+          <div className="rounded-md bg-foreground px-4 py-2.5 text-center text-sm font-medium text-background">
             {banner}
           </div>
         )}
 
         {/* Active Order Selector */}
-        <div className="rounded-2xl bg-surface p-3.5 space-y-2">
+        <div className="ui-panel p-4 space-y-2.5">
           <select
             aria-label="Zlecenie"
             value={selectedWoId}
             onChange={(e) => setSelectedWoId(e.target.value)}
-            className="h-11 w-full rounded-xl bg-background px-3 text-sm font-medium ring-1 ring-border"
+            className="ui-select h-11 w-full font-medium"
           >
             {data.orders.map((o) => (
               <option key={o.id} value={o.id}>
@@ -166,34 +165,33 @@ function StandaloneApkPage() {
             ))}
           </select>
           {order && (
-            <div className="flex items-center justify-between px-1 text-xs text-muted-foreground">
+            <div className="flex items-center justify-between text-xs text-muted-foreground">
               <span className="truncate">{order.title}</span>
-              <span className="shrink-0 font-mono font-medium text-foreground">{order.qtyOk}/{order.qty} OK</span>
+              <span className="shrink-0 font-mono font-semibold text-foreground">{order.qtyOk}/{order.qty} OK</span>
             </div>
           )}
         </div>
 
         {screen === 'praca' && (
           <>
-            {/* Stopwatch Surface */}
             <div
               className={
                 activeTimer
-                  ? 'rounded-2xl bg-primary-soft/60 p-5 text-center'
-                  : 'rounded-2xl bg-surface p-5 text-center'
+                  ? 'rounded-lg border-2 border-primary bg-primary-soft/50 p-5 text-center'
+                  : 'ui-panel p-5 text-center'
               }
             >
-              <p className="text-xs font-medium text-muted-foreground">
+              <p className="text-sm font-medium text-muted-foreground">
                 {activeTimer ? `${activeTimer.activity} · OP ${activeTimer.operation_num}` : 'Gotowa'}
               </p>
-              <p className="mt-1 font-mono text-[44px] font-medium leading-none tracking-tight tabular-nums text-foreground">
+              <p className="mt-1 font-mono text-[42px] font-semibold leading-none tracking-tight tabular-nums text-foreground">
                 {activeTimer ? `${mm}:${ss}` : '00:00'}
               </p>
               {activeTimer && (
                 <button
                   type="button"
                   onClick={stopActivity}
-                  className="mt-4 inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[#B3261E] text-sm font-medium text-white"
+                  className="mt-4 inline-flex h-12 w-full items-center justify-center gap-2 rounded-md bg-rose-600 text-sm font-semibold text-white"
                 >
                   <Square className="h-4 w-4 fill-current" />
                   <span>Stop</span>
@@ -201,8 +199,8 @@ function StandaloneApkPage() {
               )}
             </div>
 
-            {/* Segmented OP 1..4 */}
-            <div className="grid grid-cols-4 gap-1.5 rounded-full bg-surface p-1">
+            {/* OP 1..4 */}
+            <div className="grid grid-cols-4 gap-2 rounded-lg border border-border bg-card p-1">
               {[1, 2, 3, 4].map((num) => (
                 <button
                   key={num}
@@ -210,8 +208,8 @@ function StandaloneApkPage() {
                   onClick={() => setOperationNum(num)}
                   className={
                     operationNum === num
-                      ? 'h-10 rounded-full bg-primary-soft font-mono text-xs font-medium text-primary-soft-ink'
-                      : 'h-10 rounded-full font-mono text-xs text-muted-foreground'
+                      ? 'h-10 rounded-md bg-primary-soft font-mono text-sm font-semibold text-primary-soft-ink'
+                      : 'h-10 rounded-md font-mono text-sm font-medium text-muted-foreground hover:text-foreground'
                   }
                 >
                   OP {num}
@@ -219,7 +217,7 @@ function StandaloneApkPage() {
               ))}
             </div>
 
-            {/* Thumb-Zone 48px+ Material 3 Activity Grid */}
+            {/* 48px+ Activity Buttons */}
             <div className="grid grid-cols-2 gap-2.5">
               {ACTIVITIES.map((act) => {
                 const isRunning = activeTimer?.activity === act
@@ -231,13 +229,13 @@ function StandaloneApkPage() {
                     onClick={() => startActivity(act)}
                     className={
                       isRunning
-                        ? 'flex h-14 items-center justify-center gap-2 rounded-2xl bg-primary text-sm font-medium text-primary-foreground'
+                        ? 'flex h-13 items-center justify-center gap-2 rounded-lg bg-primary text-sm font-semibold text-primary-foreground'
                         : isFault
-                          ? 'col-span-2 flex h-13 items-center justify-center gap-2 rounded-2xl bg-[#FCE8E6] dark:bg-rose-950/45 text-sm font-medium text-[#B3261E] dark:text-rose-300'
-                          : 'flex h-14 items-center justify-center gap-2 rounded-2xl bg-surface text-sm font-medium text-foreground active:bg-surface-high'
+                          ? 'col-span-2 flex h-13 items-center justify-center gap-2 rounded-lg border border-rose-500/40 bg-rose-500/10 text-sm font-semibold text-rose-700 dark:text-rose-300'
+                          : 'flex h-13 items-center justify-center gap-2 rounded-lg border border-border bg-card text-sm font-medium text-foreground active:bg-surface'
                     }
                   >
-                    <Play className="h-4 w-4" />
+                    <Play className="h-4 w-4 shrink-0" />
                     <span>{act}</span>
                   </button>
                 )
@@ -247,56 +245,56 @@ function StandaloneApkPage() {
         )}
 
         {screen === 'qc' && order && (
-          <div className="rounded-2xl bg-surface p-5 space-y-4">
+          <div className="ui-panel p-5 space-y-4">
             <div className="flex items-center justify-between">
-              <h2 className="text-base font-medium">Kontrola i WZ</h2>
+              <h2 className="text-base font-semibold">Kontrola i WZ</h2>
               <span className="font-mono text-xs text-muted-foreground">{order.article} · {order.qty} szt.</span>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="text-xs text-muted-foreground">OK</label>
+                <label className="block text-xs font-medium text-muted-foreground">OK</label>
                 <input
                   type="number"
                   value={qtyOk}
                   onChange={(e) => setQtyOk(Math.max(0, Number(e.target.value) || 0))}
-                  className="mt-1 h-14 w-full rounded-2xl bg-background text-center font-mono text-2xl font-medium ring-1 ring-border"
+                  className="ui-input mt-1 h-14 w-full text-center font-mono text-2xl font-semibold"
                 />
               </div>
               <div>
-                <label className="text-xs text-muted-foreground">NOK</label>
+                <label className="block text-xs font-medium text-muted-foreground">NOK</label>
                 <input
                   type="number"
                   value={qtyNok}
                   onChange={(e) => setQtyNok(Math.max(0, Number(e.target.value) || 0))}
-                  className="mt-1 h-14 w-full rounded-2xl bg-background text-center font-mono text-2xl font-medium ring-1 ring-border"
+                  className="ui-input mt-1 h-14 w-full text-center font-mono text-2xl font-semibold"
                 />
               </div>
             </div>
             <button
               type="button"
               onClick={submitQc}
-              className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-primary text-sm font-medium text-primary-foreground"
+              className="ui-btn ui-btn-primary h-12 w-full text-sm font-semibold"
             >
-              <CheckCircle2 className="h-4 w-4" />
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
               <span>Wystaw WZ</span>
             </button>
           </div>
         )}
 
         {screen === 'usterka' && (
-          <div className="rounded-2xl bg-surface p-5 space-y-4">
-            <h2 className="text-base font-medium">Usterka · {machineCode}</h2>
+          <div className="ui-panel p-5 space-y-4">
+            <h2 className="text-base font-semibold">Usterka · {machineCode}</h2>
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => setFaultSeverity('moze_pracowac')}
                 className={
                   faultSeverity === 'moze_pracowac'
-                    ? 'flex h-12 items-center justify-center gap-1.5 rounded-2xl bg-[#FEF7E0] dark:bg-amber-950/50 px-3 text-xs font-medium text-[#B06000] dark:text-amber-300 ring-2 ring-[#B06000]/40'
-                    : 'flex h-12 items-center justify-center gap-1.5 rounded-2xl bg-background px-3 text-xs text-muted-foreground ring-1 ring-border'
+                    ? 'flex h-12 items-center justify-center gap-1.5 rounded-md border-2 border-amber-600 bg-amber-500/12 px-3 text-sm font-semibold text-amber-800 dark:text-amber-300'
+                    : 'flex h-12 items-center justify-center gap-1.5 rounded-md border border-border bg-card px-3 text-sm text-muted-foreground'
                 }
               >
-                <Wrench className="h-3.5 w-3.5 shrink-0" />
+                <Wrench className="h-4 w-4 shrink-0" />
                 <span>Może pracować</span>
               </button>
               <button
@@ -304,11 +302,11 @@ function StandaloneApkPage() {
                 onClick={() => setFaultSeverity('zatrzymac_maszyne')}
                 className={
                   faultSeverity === 'zatrzymac_maszyne'
-                    ? 'flex h-12 items-center justify-center gap-1.5 rounded-2xl bg-[#FCE8E6] dark:bg-rose-950/50 px-3 text-xs font-medium text-[#B3261E] dark:text-rose-300 ring-2 ring-[#B3261E]/40'
-                    : 'flex h-12 items-center justify-center gap-1.5 rounded-2xl bg-background px-3 text-xs text-muted-foreground ring-1 ring-border'
+                    ? 'flex h-12 items-center justify-center gap-1.5 rounded-md border-2 border-rose-600 bg-rose-500/12 px-3 text-sm font-semibold text-rose-700 dark:text-rose-300'
+                    : 'flex h-12 items-center justify-center gap-1.5 rounded-md border border-border bg-card px-3 text-sm text-muted-foreground'
                 }
               >
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                <AlertTriangle className="h-4 w-4 shrink-0" />
                 <span>Zatrzymać</span>
               </button>
             </div>
@@ -317,22 +315,21 @@ function StandaloneApkPage() {
               value={faultSymptom}
               onChange={(e) => setFaultSymptom(e.target.value)}
               placeholder="Objaw usterki"
-              className="w-full rounded-2xl bg-background p-3.5 text-sm ring-1 ring-border"
+              className="w-full rounded-md border border-input bg-card p-3 text-sm focus:outline-2 focus:outline-ring"
             />
             <button
               type="button"
               onClick={submitFault}
-              className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[#B3261E] text-sm font-medium text-white"
+              className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-md bg-rose-600 text-sm font-semibold text-white"
             >
-              <AlertTriangle className="h-4 w-4" />
+              <AlertTriangle className="h-4 w-4 shrink-0" />
               <span>Zgłoś</span>
             </button>
           </div>
         )}
       </main>
 
-      {/* Material 3 Navigation Bar with Active Pill Indicator */}
-      <nav className="fixed bottom-0 inset-x-0 z-20 border-t border-border/70 bg-surface pb-[env(safe-area-inset-bottom)]">
+      <nav className="fixed bottom-0 inset-x-0 z-20 border-t border-border bg-card pb-[env(safe-area-inset-bottom)]">
         <div className="mx-auto grid max-w-md grid-cols-3 py-2">
           {[
             { id: 'praca', label: 'Czas', icon: Play },
@@ -346,18 +343,18 @@ function StandaloneApkPage() {
                 key={item.id}
                 type="button"
                 onClick={() => setScreen(item.id as any)}
-                className="flex flex-col items-center gap-1 text-[11px] font-medium"
+                className="flex flex-col items-center gap-1 text-xs font-medium"
               >
                 <span
                   className={
                     active
-                      ? 'flex h-7 w-14 items-center justify-center rounded-full bg-primary-soft text-primary-soft-ink'
-                      : 'flex h-7 w-14 items-center justify-center rounded-full text-muted-foreground'
+                      ? 'flex h-7 w-14 items-center justify-center rounded-md bg-primary-soft text-primary-soft-ink'
+                      : 'flex h-7 w-14 items-center justify-center rounded-md text-muted-foreground'
                   }
                 >
                   <Icon className="h-4 w-4" />
                 </span>
-                <span className={active ? 'text-foreground' : 'text-muted-foreground'}>{item.label}</span>
+                <span className={active ? 'font-semibold text-foreground' : 'text-muted-foreground'}>{item.label}</span>
               </button>
             )
           })}
