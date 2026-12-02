@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: ars-polska-extractor
+    name: ars-polska-extractor # → https://ars-polska-extractor.onrender.com
     runtime: docker
     plan: free
     region: frankfurt
@@ -8,8 +8,20 @@ services:
     rootDir: extractor
     dockerfilePath: ./Dockerfile
     healthCheckPath: /health
+    autoDeploy: true
+    numInstances: 1
     envVars:
       - key: OMP_THREAD_LIMIT
         value: "1"
       - key: MALLOC_ARENA_MAX
         value: "2"
+      # Public-host guard rails (see extractor/server.py)
+      - key: MAX_BODY_MB
+        value: "25"
+      - key: MAX_FILES
+        value: "12"
+      # Shared secret — set the same value in the Render dashboard and as a Worker secret:
+      #   npx wrangler secret put EXTRACTOR_TOKEN
+      - key: EXTRACTOR_TOKEN
+        sync: false
+

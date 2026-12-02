@@ -487,16 +487,16 @@ export async function callPythonExtractor(
   const payload = JSON.stringify({ files, redact: true, client_code: clientCode || 'ZAMAWIAJACY' })
   const extractorUrl = (cfEnv.EXTRACTOR_URL as string) || 'http://127.0.0.1:8799'
   const isExternalHttps = extractorUrl.startsWith('https://')
+  // Shared secret for public hosts (Render). Empty = open endpoint (local daemon / Cloudflare Container).
+  const token = String(cfEnv.EXTRACTOR_TOKEN || '').trim()
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (token) headers['X-Extractor-Token'] = token
 
   // Production: Cloudflare Container Durable Object binding (EXTRACTOR) when no external HTTPS extractor is configured
   if (!isExternalHttps && cfEnv.EXTRACTOR && typeof cfEnv.EXTRACTOR.idFromName === 'function') {
     try {
       const stub = cfEnv.EXTRACTOR.get(cfEnv.EXTRACTOR.idFromName('ars-extractor-pool'))
-      const resp = await stub.fetch('http://container/extract', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: payload,
-      })
+      const resp = await stub.fetch('http://container/extract', { method: 'POST', headers, body: payload })
       if (resp.ok) return resp.json() as Promise<any>
     } catch {
       // Fall through to EXTRACTOR_URL
@@ -504,11 +504,19 @@ export async function callPythonExtractor(
   }
   // Local dev / external free container URL fallback
   const endpoint = `${extractorUrl.replace(/\/$/, '')}/extract`
-  const resp = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: payload,
-  })
+  let resp: Response
+  try {
+    resp = await fetch(endpoint, { method: 'POST', headers, body: payload })
+  } catch (err) {
+    // Actionable message: a sleeping/cold Render service or a wrong EXTRACTOR_URL lands here.
+    throw new Error(
+      `Usługa odczytu dokumentacji jest nieosiągalna (${extractorUrl}). ` +
+        `Sprawdź EXTRACTOR_URL albo obudź usługę (Render usypia po 15 min): ${(err as Error).message}`,
+    )
+  }
+  if (resp.status === 401) {
+    throw new Error('Usługa odczytu odrzuciła żądanie (401) — EXTRACTOR_TOKEN w Workerze nie zgadza się z Renderem.')
+  }
   if (!resp.ok) {
     const txt = await resp.text()
     throw new Error(`Usługa odczytu dokumentacji (${resp.status}): ${txt.slice(0, 200)}`)

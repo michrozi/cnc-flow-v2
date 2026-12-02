@@ -13,7 +13,12 @@
   },
   "upload_source_maps": true,
   "vars": {
-    "EXTRACTOR_URL": "http://127.0.0.1:8799",
+    // Render service (see render.yaml → services[0].name → https://<name>.onrender.com).
+    // Local dev overrides this in .dev.vars → http://127.0.0.1:8799
+    "EXTRACTOR_URL": "https://ars-polska-extractor.onrender.com",
+    // Leave empty to keep the extractor open (local daemon / private Container).
+    // For the public Render host set a real secret: npx wrangler secret put EXTRACTOR_TOKEN
+    "EXTRACTOR_TOKEN": "",
     "CLOUDNC_EMBED_URL": "",
     "CLOUDNC_TARGET_HOST": "app.cloudnc.com"
   },
@@ -45,6 +50,8 @@
     "production": {
       "name": "cnc-flow-v2",
       "vars": {
+        "EXTRACTOR_URL": "https://ars-polska-extractor.onrender.com",
+        "EXTRACTOR_TOKEN": "",
         "CLOUDNC_EMBED_URL": "",
         "CLOUDNC_TARGET_HOST": "app.cloudnc.com"
       },

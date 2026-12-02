@@ -1,0 +1,5 @@
+# Local development overrides (copy to `.dev.vars` — gitignored).
+# `npm run dev` then talks to your local Python extractor instead of the Render service.
+EXTRACTOR_URL=http://127.0.0.1:8799
+# Must match the value the local extractor runs with (empty = no auth).
+EXTRACTOR_TOKEN=
