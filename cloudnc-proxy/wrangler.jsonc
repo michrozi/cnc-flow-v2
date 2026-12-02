@@ -1,0 +1,17 @@
+{
+  // Separate Worker: must NOT share the hostname of the main app (cnc-flow-v2).
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "cloudnc-iframe-proxy",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-09-02",
+  "observability": { "enabled": true },
+  "vars": {
+    // Verify the exact hostname you log into CloudNC — do not include https://
+    "TARGET_HOST": "app.cloudnc.com"
+  },
+  // Custom-domain route: create the DNS record first (A 192.0.2.1, proxied) then attach the route.
+  // Replace with your own domain before deploying.
+  "routes": [
+    { "pattern": "cloudnc.example.com", "custom_domain": true }
+  ]
+}

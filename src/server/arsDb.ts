@@ -1,10 +1,25 @@
 /** ARS Polska v2 D1 Database Layer, Extractor Bridge (Cloudflare Container / local Python daemon),
  *  and Comarch ERP WZ XML/CSV Builder. */
 
+import type {
+  BlankSpec,
+  BomLine,
+  ClientOption,
+  ConflictEntry,
+  CoopServiceOption,
+  FinishedGeometry,
+  InquiryPayload,
+  KartaValues,
+  MaterialOption,
+  PartFeatures,
+  QuoteOption,
+  SourceFlags,
+} from '#/lib/contracts'
+import { isoDay, isDue } from '#/lib/dates'
 import { computeOeeAndOperators, solveShopSchedule } from '#/lib/planner'
-import type { AbsenceRecord, BreakdownRecord, DispatchRule, PlannerOrder, TimeEventRecord } from '#/lib/planner'
+import type { AbsenceRecord, BreakdownRecord, PlannerOrder, TimeEventRecord } from '#/lib/planner'
 import { matchHistoricalJobs } from '#/lib/pricing'
-import type { HistoricalJobRecord, PricingConvention, WorkCenter } from '#/lib/pricing'
+import type { HistoricalJobRecord, PricingConvention, RoutingOp, WorkCenter } from '#/lib/pricing'
 import {
   DEFAULT_CLIENTS,
   DEFAULT_CONVENTION,
@@ -298,9 +313,14 @@ export async function loadTimeEvents(db: D1Database): Promise<TimeEventRecord[]>
 export async function getQuoteWorkspaceById(db: D1Database, quoteOrPartId?: string) {
   await ensureArsDb(db)
   const quotes = (await db.prepare('SELECT * FROM ars_quotes ORDER BY updated_at DESC').all<any>()).results || []
-  const selected =
-    quotes.find((q) => q.id === quoteOrPartId || q.part_id === quoteOrPartId || q.inquiry_id === quoteOrPartId) ||
-    quotes[0]
+  const requestedId = (quoteOrPartId || '').trim()
+  // Never silently fall back to a *different* quote when an explicit id was requested —
+  // that used to show OF-2026-001 for any unknown id.
+  const matched = requestedId
+    ? quotes.find((q) => q.id === requestedId || q.part_id === requestedId || q.inquiry_id === requestedId)
+    : quotes[0]
+  const selected = matched
+  const notFound = Boolean(requestedId) && !matched
 
   const part = selected
     ? await db.prepare('SELECT * FROM ars_parts WHERE id = ?').bind(selected.part_id).first<any>()
@@ -324,7 +344,7 @@ export async function getQuoteWorkspaceById(db: D1Database, quoteOrPartId?: stri
 
   let matchResult = { matches: [] as any[], suggestion: null as any }
   if (part && part.part_class) {
-    const fin = safeJson(part.finished_json, {})
+    const fin = safeJson<FinishedGeometry>(part.finished_json, {})
     const mainDim = Number(fin.developed_length_mm || fin.length_mm || fin.outer_dia_mm || 100)
     const secondDim = Number(fin.width_mm || fin.outer_dia_mm || fin.section_b_mm || 50)
     const thick = Number(fin.thickness_mm || fin.wall_mm || fin.height_mm || 5)
@@ -346,13 +366,17 @@ export async function getQuoteWorkspaceById(db: D1Database, quoteOrPartId?: stri
   }
 
   return {
-    quotesList: quotes.map((q) => ({
-      id: q.id,
-      inquiryId: q.inquiry_id,
-      partId: q.part_id,
-      status: q.status,
-      updatedAt: q.updated_at,
-    })),
+    requestedId: requestedId || null,
+    notFound,
+    quotesList: quotes.map(
+      (q): QuoteOption => ({
+        id: q.id,
+        inquiryId: q.inquiry_id,
+        partId: q.part_id,
+        status: q.status,
+        updatedAt: q.updated_at,
+      }),
+    ),
     quote: selected
       ? {
           id: selected.id,
@@ -360,11 +384,11 @@ export async function getQuoteWorkspaceById(db: D1Database, quoteOrPartId?: stri
           partId: selected.part_id,
           programmingMin: Number(selected.programming_min),
           repeatOrder: Boolean(selected.repeat_order),
-          routing: safeJson(selected.routing_json, []),
-          karta: safeJson(selected.karta_json, {}),
-          tiers: safeJson(selected.tiers_json, [1, 5, 10, 20, 50]),
+          routing: safeJson<RoutingOp[]>(selected.routing_json, []),
+          karta: safeJson<KartaValues>(selected.karta_json, {}),
+          tiers: safeJson<number[]>(selected.tiers_json, [1, 5, 10, 20, 50]),
           selectedQty: Number(selected.selected_qty),
-          convention: { ...DEFAULT_CONVENTION, ...safeJson(selected.convention_json, {}) },
+          convention: { ...DEFAULT_CONVENTION, ...safeJson<Partial<PricingConvention>>(selected.convention_json, {}) },
           leadDays: Number(selected.lead_days),
           warrantyTerms: selected.warranty_terms,
           paymentTerms: selected.payment_terms,
@@ -382,23 +406,23 @@ export async function getQuoteWorkspaceById(db: D1Database, quoteOrPartId?: stri
           partClass: part.part_class || '',
           material: part.material,
           materialFamily: part.material_family,
-          finished: safeJson(part.finished_json, {}),
-          blank: safeJson(part.blank_json, {}),
-          features: safeJson(part.features_json, {}),
-          bom: safeJson(part.bom_json, []),
-          conflicts: safeJson(part.conflicts_json, []),
-          sourceFlags: safeJson(part.source_flags_json, {}),
+          finished: safeJson<FinishedGeometry>(part.finished_json, {}),
+          blank: safeJson<BlankSpec>(part.blank_json, {}),
+          features: safeJson<PartFeatures>(part.features_json, {}),
+          bom: safeJson<BomLine[]>(part.bom_json, []),
+          conflicts: safeJson<ConflictEntry[]>(part.conflicts_json, []),
+          sourceFlags: safeJson<SourceFlags>(part.source_flags_json, {}),
           netKg: part.net_kg !== null ? Number(part.net_kg) : null,
           grossKg: part.gross_kg !== null ? Number(part.gross_kg) : null,
           previewUrl: part.preview_url,
-          files: safeJson(part.files_json, []),
+          files: safeJson<string[]>(part.files_json, []),
         }
       : null,
-    inquiry,
+    inquiry: (inquiry || null) as InquiryPayload | null,
     workCenters,
-    clients: clientsRes.results || [],
-    materials: materialsRes.results || [],
-    coopServices: coopRes.results || [],
+    clients: (clientsRes.results || []) as ClientOption[],
+    materials: (materialsRes.results || []) as MaterialOption[],
+    coopServices: (coopRes.results || []) as CoopServiceOption[],
     matches: matchResult.matches,
     suggestion: matchResult.suggestion,
     rccpLeadDays,
@@ -422,10 +446,15 @@ export async function getDashboardData(db: D1Database) {
   const { capacity, rows, rccpLeadDays } = solveShopSchedule(orders, workCenters, absences, breakdowns, 'EDD')
   const { machines } = computeOeeAndOperators(orders, events)
   const realJobs = jobs.filter((j) => j.timesSource === 'rzeczywiste' && j.quotedCncMin && j.realCncMin)
+  const today = isoDay()
 
   return {
+    today,
     pendingApprovals: (quotesRes.results || []).filter((q) => q.status === 'do_akceptacji'),
-    followupsDue: (inquiriesRes.results || []).filter((i) => i.stage === 'wyslane' || i.followup_at === '2026-11-27'),
+    // Follow-up is due when the promised date has arrived (was: hardcoded '2026-11-27')
+    followupsDue: (inquiriesRes.results || []).filter(
+      (i) => i.stage === 'wyslane' && (isDue(i.followup_at, today) || isDue(i.due_quote_at, today)),
+    ),
     inquiriesUnquoted: (inquiriesRes.results || []).filter((i) => i.category !== 'administracja' && (i.stage === 'nowe' || i.stage === 'wycena')),
     steelAlerts: rows.filter((r) => r.steelAlert),
     openBreakdowns: breakdowns.filter((b) => b.status === 'otwarta'),
@@ -510,7 +539,7 @@ export function buildComarchWzXml(orders: PlannerOrder[]): string {
   const items = wzRows
     .map(
       (o) => `    <DOKUMENT_WZ>
-      <NUMER_WZ>${escapeXml(o.wzNumber || `WZ/2026/${o.id}`)}</NUMER_WZ>
+      <NUMER_WZ>${escapeXml(o.wzNumber || `WZ/${new Date().getUTCFullYear()}/${o.id}`)}</NUMER_WZ>
       <ZLECENIE>${escapeXml(o.id)}</ZLECENIE>
       <KONTRAHENT>${escapeXml(o.clientCode)}</KONTRAHENT>
       <INDEKS>${escapeXml(o.article)}</INDEKS>
@@ -544,4 +573,23 @@ export function safeJson<T>(raw: string | null | undefined, fallback: T): T {
   } catch {
     return fallback
   }
+}
+
+/** Collision-safe human-readable document number: `OF-2026-104`.
+ *  Replaces the old `Math.floor(100 + Math.random() * 899)` scheme, which hit
+ *  `UNIQUE constraint failed` roughly once every 900 inserts (birthday paradox). */
+export async function nextDocId(
+  db: D1Database,
+  table: 'ars_inquiries' | 'ars_quotes' | 'ars_work_orders',
+  prefix: string,
+  start = 101,
+): Promise<string> {
+  const year = new Date().getUTCFullYear()
+  const row = await db
+    .prepare(`SELECT id FROM ${table} WHERE id LIKE ? ORDER BY id DESC LIMIT 1`)
+    .bind(`${prefix}-${year}-%`)
+    .first<{ id: string }>()
+  const lastSeq = row?.id ? Number(String(row.id).split('-').pop()) : NaN
+  const nextSeq = Number.isFinite(lastSeq) ? lastSeq + 1 : start
+  return `${prefix}-${year}-${nextSeq}`
 }

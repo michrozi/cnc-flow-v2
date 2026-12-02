@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { ArsLogo } from '#/components/ArsLogo'
+import { fmtPl } from '#/lib/format'
 import { apkAction, fetchApkState } from '#/server/arsFunctions'
 
 export const Route = createFileRoute('/apk')({
@@ -85,7 +86,11 @@ function StandaloneApkPage() {
       },
     })
     await router.invalidate()
-    showBanner(`Zapisano ${res.durationMin ?? 1} min`)
+    if (res.ok === false) {
+      showBanner(res.error || 'Nie zapisano czasu')
+      return
+    }
+    showBanner(`Zapisano ${fmtPl(res.durationMin ?? 0, 1)} min`)
   }
 
   async function submitQc() {

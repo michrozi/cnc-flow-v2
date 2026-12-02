@@ -1,6 +1,7 @@
 import { Link, useLocation } from '@tanstack/react-router'
 import {
   BarChart3,
+  Boxes,
   Calculator,
   CalendarRange,
   FolderArchive,
@@ -23,6 +24,7 @@ const NAV_ITEMS = [
   { to: '/realizacje', label: 'Realizacje', icon: FolderArchive },
   { to: '/planowanie', label: 'Plan', icon: CalendarRange },
   { to: '/raporty', label: 'Raporty', icon: BarChart3 },
+  { to: '/cloudnc', label: 'CloudNC', icon: Boxes },
   { to: '/ustawienia', label: 'Ustawienia', icon: Settings },
 ] as const
 
@@ -69,7 +71,8 @@ export default function Header() {
           <nav className="space-y-1">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon
-              const active = item.exact
+              const isExact = 'exact' in item && item.exact === true
+              const active = isExact
                 ? loc.pathname === item.to
                 : loc.pathname === item.to || loc.pathname.startsWith(`${item.to}/`)
               return (
@@ -143,7 +146,8 @@ export default function Header() {
           <nav className="border-t border-border bg-card px-4 py-3 grid gap-1 sm:grid-cols-2">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon
-              const active = item.exact
+              const isExact = 'exact' in item && item.exact === true
+              const active = isExact
                 ? loc.pathname === item.to
                 : loc.pathname === item.to || loc.pathname.startsWith(`${item.to}/`)
               return (

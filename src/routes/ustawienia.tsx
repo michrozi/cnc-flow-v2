@@ -210,7 +210,7 @@ function UstawieniaPage() {
       {/* 2. Machines */}
       <section className="ui-panel p-5 space-y-4">
         <h2 className="text-[15px] font-semibold text-foreground">Maszyny</h2>
-        <div className="overflow-x-auto rounded-md border border-border">
+        <div className="ui-table-wrap rounded-md border border-border">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-border bg-surface text-xs text-muted-foreground">
               <tr>
@@ -252,7 +252,7 @@ function UstawieniaPage() {
                           await router.invalidate()
                         }}
                         aria-label={`Usuń ${wc.name}`}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-surface hover:text-destructive"
+                        className="ui-icon-sm text-muted-foreground hover:bg-surface hover:text-destructive"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>

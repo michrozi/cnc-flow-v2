@@ -1,6 +1,8 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "cnc-flow-v2",
+  // Top-level = the ISOLATED demo/staging Worker that CI deploys from `feat/ars-rebuild`.
+  // The real production Worker is `env.production` below → deploy it explicitly with `--env production`.
+  "name": "cnc-flow-ars-v2",
   "compatibility_date": "2025-09-02",
   "compatibility_flags": [
     "nodejs_compat"
@@ -11,7 +13,9 @@
   },
   "upload_source_maps": true,
   "vars": {
-    "EXTRACTOR_URL": "http://127.0.0.1:8799"
+    "EXTRACTOR_URL": "http://127.0.0.1:8799",
+    "CLOUDNC_EMBED_URL": "",
+    "CLOUDNC_TARGET_HOST": "app.cloudnc.com"
   },
   "durable_objects": {
     "bindings": [
@@ -32,6 +36,7 @@
   "d1_databases": [
     {
       "binding": "DB",
+      "//": "Shared with the production Worker so the demo shows real seeded data. For a fully isolated demo, create cnc-flow-ars-v2-d1 and change this name (see docs/DEPLOY.md).",
       "database_name": "cnc-flow-v2-d1",
       "migrations_dir": "migrations"
     }
@@ -39,6 +44,10 @@
   "env": {
     "production": {
       "name": "cnc-flow-v2",
+      "vars": {
+        "CLOUDNC_EMBED_URL": "",
+        "CLOUDNC_TARGET_HOST": "app.cloudnc.com"
+      },
       "containers": [
         {
           "class_name": "ExtractorContainer",

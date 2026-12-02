@@ -72,7 +72,7 @@ export function KartaMaterialowa(p: KartaMaterialowaProps) {
       </div>
 
       {/* Operation Routing Table — wide non-clipping Operacja column */}
-      <div className="overflow-x-auto rounded-md border border-border">
+      <div className="ui-table-wrap rounded-md border border-border">
         <table className="w-full text-left text-sm">
           <thead className="border-b border-border bg-surface text-xs text-muted-foreground">
             <tr>
@@ -146,7 +146,7 @@ export function KartaMaterialowa(p: KartaMaterialowaProps) {
                       type="button"
                       onClick={() => p.setRouting(p.routing.filter((x) => x.id !== op.id))}
                       aria-label="Usuń"
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-surface hover:text-destructive"
+                      className="ui-icon-sm text-muted-foreground hover:bg-surface hover:text-destructive"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -303,10 +303,11 @@ export function KartaMaterialowa(p: KartaMaterialowaProps) {
             <button
               type="button"
               onClick={() => p.setConvention({ ...p.convention, pricingMode: 'narzut' })}
+              aria-pressed={p.convention.pricingMode === 'narzut'}
               className={
                 p.convention.pricingMode === 'narzut'
-                  ? 'rounded px-3 py-1.5 text-sm font-semibold bg-primary text-primary-foreground'
-                  : 'rounded px-3 py-1.5 text-sm font-medium text-muted-foreground hover:text-foreground'
+                  ? 'ui-seg bg-primary text-primary-foreground font-semibold'
+                  : 'ui-seg text-muted-foreground hover:text-foreground'
               }
             >
               Narzut
@@ -314,10 +315,11 @@ export function KartaMaterialowa(p: KartaMaterialowaProps) {
             <button
               type="button"
               onClick={() => p.setConvention({ ...p.convention, pricingMode: 'marza' })}
+              aria-pressed={p.convention.pricingMode === 'marza'}
               className={
                 p.convention.pricingMode === 'marza'
-                  ? 'rounded px-3 py-1.5 text-sm font-semibold bg-primary text-primary-foreground'
-                  : 'rounded px-3 py-1.5 text-sm font-medium text-muted-foreground hover:text-foreground'
+                  ? 'ui-seg bg-primary text-primary-foreground font-semibold'
+                  : 'ui-seg text-muted-foreground hover:text-foreground'
               }
             >
               Marża

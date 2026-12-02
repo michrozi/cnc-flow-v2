@@ -53,11 +53,8 @@ function PlanowaniePage() {
               key={r}
               type="button"
               onClick={() => navigate({ search: { rule: r } })}
-              className={
-                rule === r
-                  ? 'rounded px-3.5 py-1.5 text-sm font-semibold bg-primary-soft text-primary-soft-ink'
-                  : 'rounded px-3.5 py-1.5 text-sm font-medium text-muted-foreground hover:text-foreground'
-              }
+              aria-pressed={rule === r}
+              className={rule === r ? 'ui-seg ui-seg-active' : 'ui-seg text-muted-foreground hover:text-foreground'}
             >
               {r === 'EDD' ? 'Termin (EDD)' : r === 'TOC' ? 'Wąskie gardło (TOC)' : 'Najkrótsze (SPT)'}
             </button>
@@ -95,11 +92,11 @@ function PlanowaniePage() {
         <div className="border-b border-border px-5 py-3.5">
           <h2 className="text-[15px] font-semibold text-foreground">Zlecenia</h2>
         </div>
-        <div className="overflow-x-auto">
+        <div className="ui-table-wrap">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-border bg-surface text-xs text-muted-foreground">
               <tr>
-                <th className="px-3 py-2.5 font-medium min-w-[190px]">Zlecenie</th>
+                <th className="ui-sticky-col px-3 py-2.5 font-medium min-w-[190px]">Zlecenie</th>
                 <th className="px-2.5 py-2.5 font-medium whitespace-nowrap">Maszyna</th>
                 <th className="px-2.5 py-2.5 font-medium text-right whitespace-nowrap">Partia</th>
                 <th className="px-2.5 py-2.5 font-medium text-center whitespace-nowrap">Obsługa</th>
@@ -112,7 +109,7 @@ function PlanowaniePage() {
             <tbody className="divide-y divide-border">
               {data.rows.map((r) => (
                 <tr key={r.order.id}>
-                  <td className="px-3 py-3.5">
+                  <td className="ui-sticky-col px-3 py-3.5">
                     <div className="flex items-center gap-2">
                       <span className="font-mono text-xs font-semibold text-primary">{r.order.id}</span>
                       <span className="font-mono text-xs text-muted-foreground">{r.order.article}</span>
@@ -159,8 +156,8 @@ function PlanowaniePage() {
                         onClick={() => act('toggle_steel', { id: r.order.id }, `Stal ${r.order.id}`)}
                         className={
                           r.order.steelOrdered
-                            ? 'ui-btn h-8 px-2.5 text-xs bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
-                            : 'ui-btn h-8 px-2.5 text-xs bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                            ? 'ui-btn px-2.5 text-xs bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                            : 'ui-btn px-2.5 text-xs bg-amber-500/15 text-amber-800 dark:text-amber-300'
                         }
                       >
                         <Package className="h-3.5 w-3.5 shrink-0" />
@@ -171,8 +168,8 @@ function PlanowaniePage() {
                         onClick={() => act('toggle_dhl', { id: r.order.id }, `DHL ${r.order.id}`)}
                         className={
                           r.order.dhlBooked
-                            ? 'ui-btn h-8 px-2.5 text-xs bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
-                            : 'ui-btn ui-btn-secondary h-8 px-2.5 text-xs'
+                            ? 'ui-btn px-2.5 text-xs bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                            : 'ui-btn ui-btn-secondary px-2.5 text-xs'
                         }
                       >
                         <Truck className="h-3.5 w-3.5 shrink-0" />
@@ -184,7 +181,7 @@ function PlanowaniePage() {
                     <button
                       type="button"
                       onClick={() => act('toggle_frozen', { id: r.order.id }, `Blokada ${r.order.id}`)}
-                      className="ui-btn ui-btn-secondary h-8 px-2.5 text-xs"
+                      className="ui-btn ui-btn-secondary px-2.5 text-xs"
                     >
                       {r.order.frozen ? <Lock className="h-3.5 w-3.5 shrink-0 text-primary" /> : <Unlock className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
                       <span>{r.order.frozen ? 'Zamrożone' : 'Luźne'}</span>
@@ -211,7 +208,7 @@ function PlanowaniePage() {
                 <button
                   type="button"
                   onClick={() => act('toggle_absence', { id: a.id }, `Obecność ${a.operatorCode}`)}
-                  className="ui-btn ui-btn-secondary h-8 px-3 text-xs"
+                  className="ui-btn ui-btn-secondary px-3 text-xs"
                 >
                   {a.active ? 'Wrócił' : 'Aktywuj'}
                 </button>
@@ -253,7 +250,7 @@ function PlanowaniePage() {
                   <button
                     type="button"
                     onClick={() => act('resolve_breakdown', { id: b.id }, `Naprawiono ${b.machineCode}`)}
-                    className="ui-btn h-8 px-3 text-xs font-semibold bg-emerald-500/12 text-emerald-700 dark:text-emerald-300"
+                    className="ui-btn px-3 text-xs font-semibold bg-emerald-500/12 text-emerald-700 dark:text-emerald-300"
                   >
                     Naprawiono
                   </button>

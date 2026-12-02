@@ -69,8 +69,8 @@ export function InquiryDetailCard({
               onClick={() => onMoveStage(inquiry.id, st.id)}
               className={
                 inquiry.stage === st.id
-                  ? 'ui-btn ui-btn-tonal h-8 px-3 text-xs font-semibold'
-                  : 'ui-btn ui-btn-secondary h-8 px-3 text-xs'
+                  ? 'ui-btn ui-btn-tonal px-3 text-xs font-semibold'
+                  : 'ui-btn ui-btn-secondary px-3 text-xs'
               }
             >
               {st.label}

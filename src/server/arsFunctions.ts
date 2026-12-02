@@ -2,8 +2,12 @@
 
 import { createServerFn } from '@tanstack/react-start'
 import { env } from 'cloudflare:workers'
+import type { FinishedGeometry } from '#/lib/contracts'
+import { addDays, isoDay, isoStamp, wzNumber } from '#/lib/dates'
 import { computeOeeAndOperators, solveShopSchedule } from '#/lib/planner'
 import type { DispatchRule } from '#/lib/planner'
+import { matchHistoricalJobs } from '#/lib/pricing'
+import type { PricingConvention } from '#/lib/pricing'
 import {
   callPythonExtractor,
   ensureArsDb,
@@ -16,12 +20,30 @@ import {
   loadPlannerOrders,
   loadTimeEvents,
   loadWorkCenters,
+  nextDocId,
   notifyGhlWebhook,
   safeJson,
 } from './arsDb'
 
 function getDb(): D1Database {
   return (env as any).DB as D1Database
+}
+
+/** Minutes elapsed since a timer start, with 0.1 min (6 s) resolution. No artificial minimum:
+ *  a 12-second activity is 0.2 min, not 1 min — OEE must not be inflated by rounding. */
+function elapsedMinutes(startedAtMs: number): number {
+  if (!Number.isFinite(startedAtMs) || startedAtMs <= 0) return 0
+  return Math.max(0.1, Math.round(((Date.now() - startedAtMs) / 60000) * 10) / 10)
+}
+
+/** Next WZ ordinal for the current month (previous version hardcoded „WZ/2026/11/…"). */
+async function countWzForMonth(db: D1Database): Promise<number> {
+  const prefix = wzNumber(0).slice(0, -3) // „WZ/2026/12/000" → „WZ/2026/12/"
+  const row = await db
+    .prepare('SELECT COUNT(*) AS c FROM ars_work_orders WHERE wz_number LIKE ?')
+    .bind(`${prefix}%`)
+    .first<{ c: number }>()
+  return Number(row?.c || 0) + 1
 }
 
 // ---------- 1. PULPIT (CONTROL PANEL) ----------
@@ -78,7 +100,7 @@ export const updateInquiryStage = createServerFn({ method: 'POST' })
           const cycleMin = ops.reduce((s, o) => s + Number(o.cycleMin || 0), 0) || 6
           const wcType = part.part_class === 'konstrukcja_spawana' ? 'weld' : part.part_class === 'walek_tuleja' ? 'lathe' : 'mill'
           const machineCode = wcType === 'lathe' ? 'L1' : wcType === 'weld' ? 'SPW-1' : 'M2'
-          const woId = `ZL-2026-${Math.floor(200 + Math.random() * 799)}`
+          const woId = await nextDocId(db, 'ars_work_orders', 'ZL', 101)
           await db
             .prepare(`INSERT INTO ars_work_orders (id, quote_id, part_id, article, title, client_code, material, work_center_type, machine_code, priority, qty, setup_min, prog_min, cycle_min, due_days, steel_lead_days, coop_days, unit_price_pln, status, created_at)
               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 25, ?, ?, ?, ?, ?, 7, 0, 0, 'w_kolejce', ?)`)
@@ -103,12 +125,23 @@ export const createSegmentedInquiry = createServerFn({ method: 'POST' })
     else if (/domów|domow|powtórz|powtorz|kolejna partia|taka sama cena/.test(text)) category = 'domowienie'
     else if (/faktur|nip|adres|księg|ksieg|korekta danych|wz/.test(text) && !/wycen|ofert|rysunk|szt/.test(text)) category = 'administracja'
 
-    const id = `ZAP-2026-${Math.floor(100 + Math.random() * 899)}`
-    const now = new Date().toISOString().slice(0, 16).replace('T', ' ')
+    const id = await nextDocId(db, 'ars_inquiries', 'ZAP', 101)
+    const today = isoDay()
+    const now = isoStamp()
     await db
       .prepare(`INSERT INTO ars_inquiries (id, client_code, subject, body_summary, received_at, category, stage, due_quote_at, followup_at, outcome, outcome_note)
-        VALUES (?, ?, ?, ?, ?, ?, 'nowe', '2026-11-30', '2026-12-03', 'w_toku', ?)`)
-      .bind(id, data.clientCode.trim(), data.subject, data.body, now, category, `Automatyczna segmentacja: ${category}`)
+        VALUES (?, ?, ?, ?, ?, ?, 'nowe', ?, ?, 'w_toku', ?)`)
+      .bind(
+        id,
+        data.clientCode.trim(),
+        data.subject,
+        data.body,
+        now,
+        category,
+        addDays(today, 2),
+        addDays(today, 5),
+        `Automatyczna segmentacja: ${category}`,
+      )
       .run()
     return { id, category }
   })
@@ -274,15 +307,26 @@ export const extractAndCreateQuote = createServerFn({ method: 'POST' })
     ]
 
     const tiers = Array.isArray(f.qty_tiers?.value) && f.qty_tiers.value.length > 0 ? f.qty_tiers.value : [1, 5, 10, 25, 50]
-    const quoteId = `OF-2026-${Math.floor(100 + Math.random() * 899)}`
+    const quoteId = await nextDocId(db, 'ars_quotes', 'OF', 101)
 
     let inquiryId = data.inquiryId || null
     if (!inquiryId) {
-      inquiryId = `ZAP-2026-${Math.floor(100 + Math.random() * 899)}`
+      inquiryId = await nextDocId(db, 'ars_inquiries', 'ZAP', 101)
+      const today = isoDay()
       await db
         .prepare(`INSERT INTO ars_inquiries (id, client_code, subject, body_summary, received_at, category, stage, due_quote_at, followup_at, outcome, outcome_note, part_id, quote_id)
-          VALUES (?, ?, ?, ?, ?, 'zapytanie', 'wycena', '2026-11-30', '2026-12-04', 'w_toku', 'Utworzono z wgranych plików dokumentacji', ?, ?)`)
-        .bind(inquiryId, cleanClient, `Wycena ${article} – ${title}`, `Pliki: ${data.files.map((x) => x.name).join(', ')}`, now.slice(0, 16).replace('T', ' '), partId, quoteId)
+          VALUES (?, ?, ?, ?, ?, 'zapytanie', 'wycena', ?, ?, 'w_toku', 'Utworzono z wgranych plików dokumentacji', ?, ?)`)
+        .bind(
+          inquiryId,
+          cleanClient,
+          `Wycena ${article} – ${title}`,
+          `Pliki: ${data.files.map((x) => x.name).join(', ')}`,
+          now,
+          addDays(today, 2),
+          addDays(today, 5),
+          partId,
+          quoteId,
+        )
         .run()
     } else {
       await db.prepare('UPDATE ars_inquiries SET part_id = ?, quote_id = ?, stage = ? WHERE id = ?').bind(partId, quoteId, 'wycena', inquiryId).run()
@@ -549,13 +593,13 @@ export const apkAction = createServerFn({ method: 'POST' })
     const db = getDb()
     await ensureArsDb(db)
     const p = data.payload
-    const nowTime = new Date().toISOString().slice(11, 16)
+    const nowTime = isoStamp()
 
     if (data.action === 'start') {
       const termId = `${p.operatorCode}-${p.machineCode}`
       const existing = await db.prepare('SELECT * FROM ars_active_timers WHERE terminal_id = ?').bind(termId).first<any>()
       if (existing) {
-        const durMin = Math.max(1, Math.round((Date.now() - Number(existing.started_at_ms)) / 60000))
+        const durMin = elapsedMinutes(Number(existing.started_at_ms))
         await db
           .prepare('INSERT INTO ars_time_events (wo_id, operator_code, machine_code, operation_num, activity, duration_min, qty_done, note, source, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)')
           .bind(existing.wo_id, existing.operator_code, existing.machine_code, existing.operation_num, existing.activity, durMin, 'Przełączenie czynności', 'apk', nowTime)
@@ -572,7 +616,11 @@ export const apkAction = createServerFn({ method: 'POST' })
     if (data.action === 'stop') {
       const termId = `${p.operatorCode}-${p.machineCode}`
       const existing = await db.prepare('SELECT * FROM ars_active_timers WHERE terminal_id = ?').bind(termId).first<any>()
-      const durMin = Math.max(1, Number(p.overrideMin) || (existing ? Math.round((Date.now() - Number(existing.started_at_ms)) / 60000) : 15))
+      const durMin = Number(p.overrideMin) > 0 ? Number(p.overrideMin) : elapsedMinutes(Number(existing?.started_at_ms))
+      if (!existing && !(Number(p.overrideMin) > 0)) {
+        // Never invent shop-floor minutes: refuse the write instead of the old silent 15-minute default.
+        return { ok: false, durationMin: 0, error: 'Brak aktywnego pomiaru — uruchom pomiar przed zapisem.' }
+      }
       const woId = existing?.wo_id || p.woId
       const activity = existing?.activity || p.activity || 'Produkcja'
       const opNum = existing?.operation_num || Number(p.operationNum || 1)
@@ -595,40 +643,66 @@ export const apkAction = createServerFn({ method: 'POST' })
     }
 
     if (data.action === 'qc_wz') {
-      const wzNo = `WZ/2026/11/${Math.floor(100 + Math.random() * 899)}`
+      const wo = await db.prepare('SELECT * FROM ars_work_orders WHERE id = ?').bind(p.woId).first<any>()
+      if (!wo) return { ok: false, wzNumber: null, error: 'Nie znaleziono zlecenia.' }
+
+      const qtyOk = Number(p.qtyOk) || 0
+      const qtyNok = Number(p.qtyNok) || 0
+      const qtyDone = qtyOk + qtyNok
+      const sequence = Math.max(1, await countWzForMonth(db))
+      const wzNo = wzNumber(sequence)
+      const complete = qtyDone >= Number(wo.qty)
+
       await db
-        .prepare("UPDATE ars_work_orders SET qty_ok = ?, qty_nok = ?, qc_verified = 1, wz_number = ?, dhl_booked = 1, status = 'zakonczone' WHERE id = ?")
-        .bind(Number(p.qtyOk), Number(p.qtyNok), wzNo, p.woId)
+        .prepare('UPDATE ars_work_orders SET qty_ok = ?, qty_nok = ?, qc_verified = 1, wz_number = ?, status = ? WHERE id = ?')
+        .bind(qtyOk, qtyNok, wzNo, complete ? 'zakonczone' : 'w_produkcji', p.woId)
         .run()
 
-      // Feedback loop: write real shop-floor cycle/prog/setup back into Knowledge Base (ars_jobs)!
-      const wo = await db.prepare('SELECT * FROM ars_work_orders WHERE id = ?').bind(p.woId).first<any>()
-      if (wo) {
-        const realCncPerPc = Number(p.qtyOk) > 0 && Number(wo.actual_cnc_min) > 0 ? Math.round((Number(wo.actual_cnc_min) / Number(p.qtyOk)) * 10) / 10 : Number(wo.cycle_min)
-        await db
-          .prepare(`INSERT OR REPLACE INTO ars_jobs (id, part_id, article, title, client_code, part_class, material, material_family, dimensions_summary, main_dim_mm, second_dim_mm, thickness_or_wall_mm, net_mass_kg, holes_count, bends_count, qty, quoted_price_pln, quoted_cnc_min, quoted_prog_min, real_cnc_min, real_prog_min, real_setup_min, times_source, preview_url, notes, finished_at)
-            VALUES (?, ?, ?, ?, ?, 'kostka_plyta', ?, 'konstrukcyjna', ?, 100, 50, 10, 0.5, 0, 0, ?, ?, ?, ?, ?, ?, ?, 'rzeczywiste', NULL, ?, ?)`)
-          .bind(
-            `JOB-WO-${wo.id}`,
-            wo.part_id,
-            wo.article,
-            wo.title,
-            wo.client_code,
-            wo.material,
-            `Zlecenie ${wo.id} (OK: ${p.qtyOk}, NOK: ${p.qtyNok})`,
-            wo.qty,
-            wo.unit_price_pln,
-            wo.cycle_min,
-            wo.prog_min,
-            realCncPerPc,
-            wo.actual_prog_min || wo.prog_min,
-            wo.actual_setup_min || wo.setup_min,
-            `Zamknięte przez APK (${wzNo}) — rzeczywiste czasy z hali.`,
-            new Date().toISOString().slice(0, 10),
-          )
-          .run()
-      }
-      return { ok: true, wzNumber: wzNo }
+      // Feedback loop: write real cycle/prog/setup times back into the Knowledge Base (ars_jobs).
+      // Geometry MUST come from the part record — the previous version hardcoded
+      // part_class='kostka_plyta' and 100/50/10 mm for every order, which corrupted
+      // the historical matcher used by every future quote.
+      const part = wo.part_id
+        ? await db.prepare('SELECT * FROM ars_parts WHERE id = ?').bind(wo.part_id).first<any>()
+        : null
+      const fin = safeJson<FinishedGeometry>(part?.finished_json, {})
+      const realCncPerPc =
+        qtyOk > 0 && Number(wo.actual_cnc_min) > 0
+          ? Math.round((Number(wo.actual_cnc_min) / qtyOk) * 10) / 10
+          : Number(wo.cycle_min)
+
+      await db
+        .prepare(`INSERT OR REPLACE INTO ars_jobs (id, part_id, article, title, client_code, part_class, material, material_family, dimensions_summary, main_dim_mm, second_dim_mm, thickness_or_wall_mm, net_mass_kg, holes_count, bends_count, qty, quoted_price_pln, quoted_cnc_min, quoted_prog_min, real_cnc_min, real_prog_min, real_setup_min, times_source, preview_url, notes, finished_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'rzeczywiste', NULL, ?, ?)`)
+        .bind(
+          `JOB-WO-${wo.id}`,
+          wo.part_id,
+          wo.article,
+          wo.title,
+          wo.client_code,
+          part?.part_class || 'nieokreslony',
+          part?.material || wo.material,
+          part?.material_family || 'nieokreslona',
+          part ? `${part.article} — ${wo.title}` : `Zlecenie ${wo.id} (OK: ${qtyOk}, NOK: ${qtyNok})`,
+          Number(fin.developed_length_mm || fin.length_mm || fin.outer_dia_mm || 0),
+          Number(fin.width_mm || fin.outer_dia_mm || fin.section_b_mm || 0),
+          Number(fin.thickness_mm || fin.wall_mm || fin.height_mm || 0),
+          part?.net_kg !== null && part?.net_kg !== undefined ? Number(part.net_kg) : 0,
+          Number(fin.holes_count || 0),
+          Number(fin.bends_count || 0),
+          wo.qty,
+          wo.unit_price_pln,
+          wo.cycle_min,
+          wo.prog_min,
+          realCncPerPc,
+          wo.actual_prog_min || wo.prog_min,
+          wo.actual_setup_min || wo.setup_min,
+          `Zamknięte przez APK (${wzNo}) — rzeczywiste czasy z hali.`,
+          isoDay(),
+        )
+        .run()
+
+      return { ok: true, wzNumber: wzNo, complete }
     }
 
     if (data.action === 'fault') {

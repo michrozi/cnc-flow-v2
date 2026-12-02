@@ -145,14 +145,15 @@ export interface EstimateSuggestion {
   usedJobs: string[]
 }
 
-/** Convert between marża % and narzut % so the owner always sees both conventions transparently. */
+/** Convert between marża % and narzut % so the owner always sees both conventions transparently.
+ *  Narzut is unbounded in principle (a 150 % markup is legal), only marża must stay below 100 %. */
 export function equivalentRatePct(mode: PricingMode, pct: number): { altMode: PricingMode; altPct: number } {
-  const clamped = Math.max(0, Math.min(90, pct))
+  const capped = mode === 'marza' ? Math.min(90, Math.max(0, pct)) : Math.min(500, Math.max(0, pct))
   if (mode === 'marza') {
-    const narzut = (clamped / (100 - clamped)) * 100
+    const narzut = (capped / (100 - capped)) * 100
     return { altMode: 'narzut', altPct: Number(narzut.toFixed(1)) }
   }
-  const marza = (clamped / (100 + clamped)) * 100
+  const marza = (capped / (100 + capped)) * 100
   return { altMode: 'marza', altPct: Number(marza.toFixed(1)) }
 }
 
@@ -160,7 +161,8 @@ export function calcDhlCost(batchWeightKg: number, dhl: DhlRates): number {
   if (batchWeightKg <= 0) return 0
   if (batchWeightKg <= 5) return dhl.upTo5kg
   if (batchWeightKg <= 15) return dhl.upTo15kg
-  if (batchWeightKg <= 31.5) return dhl.upTo31kg
+  if (batchWeightKg <= 31) return dhl.upTo31kg
+  // Pallet tariff: up to 500 kg of shipping weight per pallet
   const pallets = Math.max(1, Math.ceil(batchWeightKg / 500))
   return pallets * dhl.palletPln
 }
@@ -169,7 +171,11 @@ export function computeKartaTiers(input: KartaInput, tiers: number[]): TierBreak
   const { convention: c, blank } = input
   const scrapFrac = Math.max(0, c.scrapPct) / 100
   const vatMult = 1 + Math.max(0, c.vatPct) / 100
-  const rateFrac = Math.max(0, Math.min(90, c.ratePct)) / 100
+  // Narzut is not capped at 90 % any more (that silently re-priced quotes saved with a higher markup);
+  // marża must stay below 100 % because it divides the cost.
+  const rawRatePct = Math.max(0, c.ratePct)
+  const ratePct = c.pricingMode === 'marza' ? Math.min(90, rawRatePct) : Math.min(500, rawRatePct)
+  const rateFrac = ratePct / 100
 
   // Total setup time & cost per batch across all operations
   const totalSetupMin = input.operations.reduce((s, op) => s + Math.max(0, op.setupMin), 0)
@@ -219,8 +225,10 @@ export function computeKartaTiers(input: KartaInput, tiers: number[]): TierBreak
       otherPerPcPln +
       scrapAdderPerPcPln
 
-    const batchNetWeightKg = Math.max(0.05, blank.netMassKg) * qty
-    const dhlBatchPln = c.includeDhl ? calcDhlCost(batchNetWeightKg, c.dhl) : 0
+    // Courier weight = shipping weight (gross blank mass × qty), not net part mass:
+    // net mass systematically understated DHL because packaging/pallet weight was ignored.
+    const shippingKg = Math.max(0.05, blank.grossMassKg || blank.netMassKg) * qty
+    const dhlBatchPln = c.includeDhl ? calcDhlCost(shippingKg, c.dhl) : 0
     const dhlPerPcPln = dhlBatchPln / qty
 
     const priceNarzut = costPerPcPln * (1 + rateFrac) + dhlPerPcPln

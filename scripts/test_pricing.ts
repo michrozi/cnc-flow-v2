@@ -141,4 +141,105 @@ assert.equal(matched.suggestion.basis, 'historia')
 assert.ok(matched.matches[0].scorePct >= 85, `Expected >=85%, got ${matched.matches[0].scorePct}%`)
 assert.ok(matched.matches[0].reasons.some((r) => r.includes('1.4571')))
 
+// 5. Narzut above 90 % must NOT be silently capped (it used to be re-priced at 90 %)
+const highMarkup = computeKartaTiers(
+  {
+    programmingMin: 0,
+    repeatOrder: false,
+    operations: [
+      { id: 'op1', stepNo: 10, name: 'Frezowanie', workCenterId: 'mill', workCenterName: 'Frezarka', ratePlnH: 120, setupMin: 0, cycleMin: 30 },
+    ],
+    blank: { form: 'kostka', freeIssue: true, netMassKg: 1, grossMassKg: 1, matRatePlnKg: 20, summary: '—' },
+    cuttingPerPcPln: 0,
+    coopPerPcPln: 0,
+    coopLabel: '',
+    assemblyMin: 0,
+    assemblyRatePlnH: 140,
+    toolsPerPcPln: 0,
+    otherPerBatchPln: 0,
+    convention: {
+      pricingMode: 'narzut',
+      ratePct: 150, // +150 % markup
+      progAmortMode: 'na_partie',
+      progRatePlnH: 180,
+      scrapPct: 0,
+      includeDhl: false,
+      dhl: { upTo5kg: 29, upTo15kg: 44, upTo31kg: 68, palletPln: 290 },
+      vatPct: 23,
+      eurRate: 4.3,
+    },
+  },
+  [1],
+)
+// cost = 60 zł (30 min × 120 zł/h), free-issue material = 0 → 60 × 2.5 = 150
+assert.equal(highMarkup[0].costPerPcPln, 60)
+assert.equal(highMarkup[0].unitNetPln, 150)
+
+// 6. DHL is billed on SHIPPING (gross) weight, not net part weight:
+//    10 pcs × 1.6 kg gross = 16 kg → 15–31 kg band (68 zł).
+//    On net mass (10 × 0.9 kg = 9 kg) it would have been the 44 zł band — the old bug.
+const dhlTiers = computeKartaTiers(
+  {
+    programmingMin: 0,
+    repeatOrder: false,
+    operations: [],
+    blank: { form: 'rura', freeIssue: false, netMassKg: 0.9, grossMassKg: 1.6, matRatePlnKg: 10, summary: '—' },
+    cuttingPerPcPln: 0,
+    coopPerPcPln: 0,
+    coopLabel: '',
+    assemblyMin: 0,
+    assemblyRatePlnH: 140,
+    toolsPerPcPln: 0,
+    otherPerBatchPln: 0,
+    convention: {
+      pricingMode: 'narzut',
+      ratePct: 20,
+      progAmortMode: 'raz_na_rysunek',
+      progRatePlnH: 180,
+      scrapPct: 0,
+      includeDhl: true,
+      dhl: { upTo5kg: 29, upTo15kg: 44, upTo31kg: 68, palletPln: 290 },
+      vatPct: 23,
+      eurRate: 4.3,
+    },
+  },
+  [10],
+)
+assert.equal(dhlTiers[0].dhlBatchPln, 68) // 16 kg shipping weight → 15–31 kg band
+// control: with a gross mass equal to the net mass the same batch lands in the cheaper band
+const dhlNetOnly = computeKartaTiers(
+  {
+    programmingMin: 0,
+    repeatOrder: false,
+    operations: [],
+    blank: { form: 'rura', freeIssue: false, netMassKg: 0.9, grossMassKg: 0.9, matRatePlnKg: 10, summary: '—' },
+    cuttingPerPcPln: 0,
+    coopPerPcPln: 0,
+    coopLabel: '',
+    assemblyMin: 0,
+    assemblyRatePlnH: 140,
+    toolsPerPcPln: 0,
+    otherPerBatchPln: 0,
+    convention: {
+      pricingMode: 'narzut',
+      ratePct: 20,
+      progAmortMode: 'raz_na_rysunek',
+      progRatePlnH: 180,
+      scrapPct: 0,
+      includeDhl: true,
+      dhl: { upTo5kg: 29, upTo15kg: 44, upTo31kg: 68, palletPln: 290 },
+      vatPct: 23,
+      eurRate: 4.3,
+    },
+  },
+  [10],
+)
+assert.equal(dhlNetOnly[0].dhlBatchPln, 44) // 9 kg → 5–15 kg band
+
+// 7. Equivalent rate: narzut 150 % ⇄ marża 60 %
+const eq150 = equivalentRatePct('narzut', 150)
+assert.equal(eq150.altMode, 'marza')
+assert.ok(Math.abs(eq150.altPct - 60) < 0.1, `Expected 60, got ${eq150.altPct}`)
+
 console.log('PRICING_AND_MATCHING_TESTS_OK')
+

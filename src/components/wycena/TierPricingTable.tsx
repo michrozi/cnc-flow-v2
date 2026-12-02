@@ -18,7 +18,7 @@ export function TierPricingTable({
 
   return (
     <div className="space-y-3">
-      <div className="overflow-x-auto rounded-md border border-border">
+      <div className="ui-table-wrap rounded-md border border-border">
         <table className="w-full text-left text-sm">
           <thead className="border-b border-border bg-surface text-xs text-muted-foreground">
             <tr>

@@ -125,7 +125,7 @@ export interface OperatorProductivityRow {
 }
 
 export function tendingRatioForCycle(cycleMin: number): { ratio: '1:1' | '1:2' | '1:3'; opFactor: number } {
-  if (cycleMin >= 10) return { ratio: '1:3', opFactor: 0.34 }
+  if (cycleMin >= 10) return { ratio: '1:3', opFactor: 1 / 3 }
   if (cycleMin > 5) return { ratio: '1:2', opFactor: 0.5 }
   return { ratio: '1:1', opFactor: 1.0 }
 }
@@ -138,16 +138,21 @@ export function solveShopSchedule(
   rule: DispatchRule = 'EDD',
   totalOperators = 6,
 ): { capacity: CapacitySummary; rows: ScheduledOrderRow[]; rccpLeadDays: number } {
-  const latheWc = workCenters.find((w) => w.type === 'lathe' && w.active)
-  const millWc = workCenters.find((w) => w.type === 'mill' && w.active)
-
-  const lathePerMachine = latheWc ? latheWc.shifts * latheWc.hoursPerShift * 60 : 900
-  const millPerMachine = millWc ? millWc.shifts * millWc.hoursPerShift * 60 : 900
-  const latheCount = latheWc ? latheWc.count : 2
-  const millCount = millWc ? millWc.count : 7
-
-  const latheBaseMinDay = Math.round(latheCount * lathePerMachine)
-  const millBaseMinDay = Math.round(millCount * millPerMachine)
+  // ---- Machine minutes per day, derived from the editable work centres (no hardcoded 900) ----
+  const activeCenters = workCenters.filter((w) => w.active)
+  const minutesPerMachine = (type: string): number => {
+    const ofType = activeCenters.filter((w) => w.type === type)
+    if (ofType.length === 0) return 0
+    const machines = ofType.reduce((s, w) => s + Math.max(0, w.count), 0)
+    const minutes = ofType.reduce((s, w) => s + Math.max(0, w.count) * w.shifts * w.hoursPerShift * 60, 0)
+    return machines > 0 ? minutes / machines : 0
+  }
+  const machineMinutes = (type: string): number =>
+    activeCenters
+      .filter((w) => w.type === type)
+      .reduce((s, w) => s + Math.max(0, w.count) * w.shifts * w.hoursPerShift * 60, 0)
+  const machineCount = (type: string): number =>
+    activeCenters.filter((w) => w.type === type).reduce((s, w) => s + Math.max(0, w.count), 0)
 
   const stopped = breakdowns
     .filter((b) => b.status === 'otwarta' && b.severity === 'zatrzymac_maszyne')
@@ -158,15 +163,25 @@ export function solveShopSchedule(
 
   const absentCount = absences.filter((a) => a.active).length
   const activeOps = Math.max(1, totalOperators - absentCount)
-  const opScale = Math.min(1, activeOps / Math.max(1, totalOperators))
 
-  const latheAvailMinDay = Math.max(
-    0,
-    Math.round(Math.max(0, latheCount - stoppedLathes) * lathePerMachine * opScale),
+  /** Average number of machines one operator can tend (the shop runs 1:1 / 1:2 / 1:3). */
+  const MACHINES_PER_OPERATOR = 2
+
+  const latheBaseMinDay = Math.round(machineMinutes('lathe'))
+  const millBaseMinDay = Math.round(machineMinutes('mill'))
+
+  const latheRunning = Math.max(0, machineCount('lathe') - stoppedLathes)
+  const millRunning = Math.max(0, machineCount('mill') - stoppedMills)
+
+  // Operators limit *how many machines can run at once*, not the minutes available on each machine.
+  const coverage = (runningMachines: number): number =>
+    runningMachines > 0 ? Math.min(1, (activeOps * MACHINES_PER_OPERATOR) / runningMachines) : 0
+
+  const latheAvailMinDay = Math.round(
+    Math.max(0, latheBaseMinDay - stoppedLathes * minutesPerMachine('lathe')) * coverage(latheRunning),
   )
-  const millAvailMinDay = Math.max(
-    0,
-    Math.round(Math.max(0, millCount - stoppedMills) * millPerMachine * opScale),
+  const millAvailMinDay = Math.round(
+    Math.max(0, millBaseMinDay - stoppedMills * minutesPerMachine('mill')) * coverage(millRunning),
   )
 
   const openOrders = orders.filter((o) => o.status !== 'zakonczone')
@@ -178,31 +193,42 @@ export function solveShopSchedule(
     return b.setupMin + b.cycleMin * b.qty - (a.setupMin + a.cycleMin * a.qty)
   })
 
+  // Remaining machine minutes per day, per work-centre type (formerly hardcoded 900 for weld/bend/saw).
+  const freeMinByType: Record<string, number> = {
+    lathe: latheAvailMinDay,
+    mill: millAvailMinDay,
+    weld: Math.round(machineMinutes('weld')),
+    bend: Math.round(machineMinutes('bend')),
+    saw: Math.round(machineMinutes('saw')),
+    paint: Math.round(machineMinutes('paint')),
+    assembly: Math.round(machineMinutes('assembly')),
+    other: Math.round(machineMinutes('other')),
+  }
   const loadDayByType: Record<string, number> = {
     lathe: 0,
     mill: 0,
     weld: 0,
     bend: 0,
     saw: 0,
+    paint: 0,
+    assembly: 0,
+    other: 0,
   }
 
   const rows: ScheduledOrderRow[] = sorted.map((order) => {
     const { ratio, opFactor } = tendingRatioForCycle(order.cycleMin)
     const remainingQty = Math.max(0, order.qty - order.qtyOk)
-    const totalNeedMin = Math.round(order.setupMin + order.cycleMin * Math.max(1, remainingQty))
+    const totalNeedMin = Math.round(order.setupMin + order.cycleMin * remainingQty)
 
-    const capPerDay =
-      order.workCenterType === 'lathe'
-        ? Math.max(200, latheAvailMinDay)
-        : order.workCenterType === 'mill'
-          ? Math.max(300, millAvailMinDay)
-          : 900
+    const bucket = order.workCenterType in freeMinByType ? order.workCenterType : 'mill'
+    const machineCap = Math.max(0, freeMinByType[bucket] || 0)
+    // An order can never outrun the operator pool: operator-minutes ÷ operator-minutes per machine-minute.
+    const operatorCap = (activeOps * minutesPerMachine(bucket) * MACHINES_PER_OPERATOR) / Math.max(0.1, opFactor)
+    const capPerDay = Math.max(0, Math.min(machineCap, operatorCap))
 
-    // Effective throughput adjusted slightly if 1:1 tending hits low-operator constraint
-    const effectiveCap = ratio === '1:1' && activeOps <= 3 ? capPerDay * 0.78 : capPerDay
-    const bucket = order.workCenterType in loadDayByType ? order.workCenterType : 'mill'
-    const startDay = Math.max(0, Math.round(loadDayByType[bucket] * 10) / 10)
-    const durationDays = Math.max(0.2, totalNeedMin / effectiveCap)
+    const startDay = Math.round(loadDayByType[bucket] * 10) / 10
+    // Zero capacity (every machine stopped) must not silently fall back to a positive rate.
+    const durationDays = capPerDay > 0 ? Math.max(0.2, totalNeedMin / capPerDay) : 999
     const endDay = Math.round((startDay + durationDays) * 10) / 10
     loadDayByType[bucket] = endDay
 
@@ -240,7 +266,7 @@ export function solveShopSchedule(
       activeOperators: activeOps,
       absentOperators: absentCount,
       stoppedMachines: stopped,
-      tendingNote: `≤5 min: 1:1 · 5–10 min: 1:2 · ≥10 min: 1:3 (${activeOps}/${totalOperators} op. obecnych)`,
+      tendingNote: `≤5 min: 1:1 · 5–10 min: 1:2 · ≥10 min: 1:3 (${activeOps}/${totalOperators} op. obecnych, 1 op. ≈ ${MACHINES_PER_OPERATOR} masz.)`,
     },
     rows,
     rccpLeadDays,
@@ -250,6 +276,7 @@ export function solveShopSchedule(
 export function computeOeeAndOperators(
   orders: PlannerOrder[],
   events: TimeEventRecord[],
+  calendarMinPerDay = 900,
 ): {
   machines: MachineOeeRow[]
   lossesPareto: Array<{ category: string; minutes: number; pct: number }>
@@ -282,8 +309,10 @@ export function computeOeeAndOperators(
     lossMap['Programowanie na maszynie'] += progMin
     lossMap['Sprzątanie i przerwy'] += cleanMin
 
-    const downtimeMin = setupMin + breakMin + cleanMin
-    const plannedMin = Math.max(prodMin + downtimeMin, 450)
+    const downtimeMin = setupMin + breakMin + cleanMin + progMin
+    // Planned time = what the machine was actually booked for. The old `Math.max(…, 450)` floor
+    // invented unrecorded minutes and reported absurd availability for lightly loaded machines.
+    const plannedMin = Math.max(0, prodMin + downtimeMin)
     const runMin = Math.max(0, prodMin)
     const availability = plannedMin > 0 ? Math.min(1, runMin / plannedMin) : 0
 
@@ -298,8 +327,8 @@ export function computeOeeAndOperators(
     const performance = runMin > 0 && idealMin > 0 ? Math.min(1, idealMin / runMin) : runMin > 0 ? 0.88 : 0
     const quality = totalCount > 0 ? totalOk / totalCount : 1
     const oee = availability * performance * quality
-    // TEEP uses total 2-shift calendar (900 min/day)
-    const teep = oee * Math.min(1, plannedMin / 900)
+    // TEEP = OEE × utilisation of the full calendar time (2 shifts × 7.5 h by default)
+    const teep = calendarMinPerDay > 0 ? oee * Math.min(1, plannedMin / calendarMinPerDay) : 0
 
     const oeePct = Math.round(oee * 1000) / 10
     return {

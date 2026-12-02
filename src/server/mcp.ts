@@ -1,6 +1,7 @@
 /** ARS Polska HTTP API & MCP Server (/mcp, /api/preview/:id, /api/comarch/export.xml|csv, /api/crm/intake). */
 
 import { env } from 'cloudflare:workers'
+import { addDays, isoDay, isoStamp } from '#/lib/dates'
 import { solveShopSchedule } from '#/lib/planner'
 import {
   buildComarchWzXml,
@@ -10,6 +11,7 @@ import {
   loadHistoricalJobs,
   loadPlannerOrders,
   loadWorkCenters,
+  nextDocId,
 } from './arsDb'
 
 function getDb(): D1Database {
@@ -80,11 +82,22 @@ export async function handleMcpAndApiRequest(request: Request): Promise<Response
           ? 'administracja'
           : 'zapytanie'
 
-    const id = `ZAP-2026-${Math.floor(100 + Math.random() * 899)}`
+    const id = await nextDocId(db, 'ars_inquiries', 'ZAP', 101)
+    const today = isoDay()
     await db
       .prepare(`INSERT INTO ars_inquiries (id, client_code, subject, body_summary, received_at, category, stage, due_quote_at, followup_at, outcome, outcome_note)
-        VALUES (?, ?, ?, ?, ?, ?, 'nowe', '2026-11-30', '2026-12-04', 'w_toku', ?)`)
-      .bind(id, (body.clientCode || '').trim(), subject, text.slice(0, 400), new Date().toISOString().slice(0, 16).replace('T', ' '), category, `Webhook GHL · segment: ${category}`)
+        VALUES (?, ?, ?, ?, ?, ?, 'nowe', ?, ?, 'w_toku', ?)`)
+      .bind(
+        id,
+        (body.clientCode || '').trim(),
+        subject,
+        text.slice(0, 400),
+        isoStamp(),
+        category,
+        addDays(today, 2),
+        addDays(today, 5),
+        `Webhook GHL · segment: ${category}`,
+      )
       .run()
 
     return Response.json({ ok: true, id, category })

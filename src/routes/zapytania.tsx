@@ -116,10 +116,11 @@ function ZapytaniaCrmPage() {
               key={t.id}
               type="button"
               onClick={() => setTab(t.id as any)}
+              aria-pressed={tab === t.id}
               className={
                 tab === t.id
-                  ? 'rounded px-3.5 py-1.5 text-sm font-semibold bg-primary-soft text-primary-soft-ink'
-                  : 'rounded px-3.5 py-1.5 text-sm font-medium text-muted-foreground hover:text-foreground'
+                  ? 'ui-seg ui-seg-active'
+                  : 'ui-seg text-muted-foreground hover:text-foreground'
               }
             >
               {t.label}
@@ -137,8 +138,8 @@ function ZapytaniaCrmPage() {
               onClick={() => setStageFilter('wszystkie')}
               className={
                 stageFilter === 'wszystkie'
-                  ? 'ui-btn ui-btn-tonal h-8 px-3 text-xs font-semibold'
-                  : 'ui-btn ui-btn-secondary h-8 px-3 text-xs'
+                  ? 'ui-btn ui-btn-tonal px-3 text-xs font-semibold'
+                  : 'ui-btn ui-btn-secondary px-3 text-xs'
               }
             >
               <span>Wszystkie</span>
@@ -153,8 +154,8 @@ function ZapytaniaCrmPage() {
                   onClick={() => setStageFilter(st.id)}
                   className={
                     stageFilter === st.id
-                      ? 'ui-btn ui-btn-tonal h-8 px-3 text-xs font-semibold'
-                      : 'ui-btn ui-btn-secondary h-8 px-3 text-xs'
+                      ? 'ui-btn ui-btn-tonal px-3 text-xs font-semibold'
+                      : 'ui-btn ui-btn-secondary px-3 text-xs'
                   }
                 >
                   <span>{st.label}</span>
@@ -165,8 +166,8 @@ function ZapytaniaCrmPage() {
           </div>
 
           {/* Responsive Master-Detail Split — full inquiry titles, zero truncation */}
-          <div className="grid gap-6 xl:grid-cols-12">
-            <div className="xl:col-span-5 ui-panel divide-y divide-border overflow-hidden self-start">
+          <div className="grid gap-6 lg:grid-cols-12">
+            <div className="lg:col-span-5 ui-panel divide-y divide-border overflow-hidden self-start">
               {visibleInquiries.length === 0 ? (
                 <p className="p-5 text-sm text-muted-foreground">Brak zapytań w tym etapie</p>
               ) : (
@@ -207,7 +208,7 @@ function ZapytaniaCrmPage() {
               )}
             </div>
 
-            <div className="xl:col-span-7">
+            <div className="lg:col-span-7">
               {selectedInq && (
                 <InquiryDetailCard
                   inquiry={selectedInq}
@@ -227,8 +228,8 @@ function ZapytaniaCrmPage() {
       )}
 
       {tab === 'poczta' && (
-        <div className="grid gap-6 xl:grid-cols-12">
-          <form onSubmit={handleNewEmail} className="xl:col-span-5 ui-panel p-5 space-y-4 self-start">
+        <div className="grid gap-6 lg:grid-cols-12">
+          <form onSubmit={handleNewEmail} className="lg:col-span-5 ui-panel p-5 space-y-4 self-start">
             <h2 className="text-[15px] font-semibold text-foreground">Nowa wiadomość</h2>
             <div>
               <label className="block text-xs font-medium text-muted-foreground" htmlFor="mail-client">Klient</label>
@@ -267,7 +268,7 @@ function ZapytaniaCrmPage() {
             </button>
           </form>
 
-          <div className="xl:col-span-7 ui-panel overflow-hidden">
+          <div className="lg:col-span-7 ui-panel overflow-hidden">
             <div className="border-b border-border px-5 py-3.5">
               <h2 className="text-[15px] font-semibold text-foreground">Skrzynka</h2>
             </div>
@@ -295,8 +296,8 @@ function ZapytaniaCrmPage() {
       )}
 
       {tab === 'reaktywacja' && (
-        <div className="grid gap-6 xl:grid-cols-12">
-          <section className="xl:col-span-5 ui-panel overflow-hidden self-start">
+        <div className="grid gap-6 lg:grid-cols-12">
+          <section className="lg:col-span-5 ui-panel overflow-hidden self-start">
             <div className="border-b border-border px-5 py-3.5">
               <h2 className="text-[15px] font-semibold text-foreground">Nieaktywni</h2>
             </div>
@@ -314,7 +315,7 @@ function ZapytaniaCrmPage() {
             </div>
           </section>
 
-          <section className="xl:col-span-7 space-y-4">
+          <section className="lg:col-span-7 space-y-4">
             {data.campaigns.map((camp: any) => (
               <div key={camp.id} className="ui-panel p-5 space-y-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">

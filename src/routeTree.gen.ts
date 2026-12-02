@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ApkRouteImport } from './routes/apk'
+import { Route as CloudncRouteImport } from './routes/cloudnc'
 import { Route as PlanowanieRouteImport } from './routes/planowanie'
 import { Route as RaportyRouteImport } from './routes/raporty'
 import { Route as RealizacjeRouteImport } from './routes/realizacje'
@@ -28,6 +29,11 @@ const IndexRoute = IndexRouteImport.update({
 const ApkRoute = ApkRouteImport.update({
   id: '/apk',
   path: '/apk',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CloudncRoute = CloudncRouteImport.update({
+  id: '/cloudnc',
+  path: '/cloudnc',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PlanowanieRoute = PlanowanieRouteImport.update({
@@ -74,6 +80,7 @@ const WycenaIdRoute = WycenaIdRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/apk': typeof ApkRoute
+  '/cloudnc': typeof CloudncRoute
   '/planowanie': typeof PlanowanieRoute
   '/raporty': typeof RaportyRoute
   '/realizacje': typeof RealizacjeRoute
@@ -86,6 +93,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/apk': typeof ApkRoute
+  '/cloudnc': typeof CloudncRoute
   '/planowanie': typeof PlanowanieRoute
   '/raporty': typeof RaportyRoute
   '/realizacje': typeof RealizacjeRoute
@@ -98,6 +106,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/apk': typeof ApkRoute
+  '/cloudnc': typeof CloudncRoute
   '/planowanie': typeof PlanowanieRoute
   '/raporty': typeof RaportyRoute
   '/realizacje': typeof RealizacjeRoute
@@ -112,6 +121,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/apk'
+    | '/cloudnc'
     | '/planowanie'
     | '/raporty'
     | '/realizacje'
@@ -124,6 +134,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/apk'
+    | '/cloudnc'
     | '/planowanie'
     | '/raporty'
     | '/realizacje'
@@ -135,6 +146,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/apk'
+    | '/cloudnc'
     | '/planowanie'
     | '/raporty'
     | '/realizacje'
@@ -148,6 +160,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ApkRoute: typeof ApkRoute
+  CloudncRoute: typeof CloudncRoute
   PlanowanieRoute: typeof PlanowanieRoute
   RaportyRoute: typeof RaportyRoute
   RealizacjeRoute: typeof RealizacjeRoute
@@ -170,6 +183,13 @@ declare module '@tanstack/react-router' {
       path: '/apk'
       fullPath: '/apk'
       preLoaderRoute: typeof ApkRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/cloudnc': {
+      id: '/cloudnc'
+      path: '/cloudnc'
+      fullPath: '/cloudnc'
+      preLoaderRoute: typeof CloudncRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/planowanie': {
@@ -247,6 +267,7 @@ const WycenaRouteWithChildren =
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ApkRoute: ApkRoute,
+  CloudncRoute: CloudncRoute,
   PlanowanieRoute: PlanowanieRoute,
   RaportyRoute: RaportyRoute,
   RealizacjeRoute: RealizacjeRoute,

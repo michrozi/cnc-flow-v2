@@ -33,7 +33,7 @@ function RaportyPage() {
         <div className="border-b border-border px-5 py-3.5">
           <h2 className="text-[15px] font-semibold text-foreground">Oferta vs hala</h2>
         </div>
-        <div className="overflow-x-auto">
+        <div className="ui-table-wrap">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-border bg-surface text-xs text-muted-foreground">
               <tr>
@@ -95,7 +95,7 @@ function RaportyPage() {
         <div className="border-b border-border px-5 py-3.5">
           <h2 className="text-[15px] font-semibold text-foreground">Operatorzy</h2>
         </div>
-        <div className="overflow-x-auto">
+        <div className="ui-table-wrap">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-border bg-surface text-xs text-muted-foreground">
               <tr>
@@ -135,7 +135,7 @@ function RaportyPage() {
           <div className="border-b border-border px-5 py-3.5">
             <h2 className="text-[15px] font-semibold text-foreground">OEE maszyn</h2>
           </div>
-          <div className="overflow-x-auto">
+          <div className="ui-table-wrap">
             <table className="w-full text-left text-sm">
               <thead className="border-b border-border bg-surface text-xs text-muted-foreground">
                 <tr>

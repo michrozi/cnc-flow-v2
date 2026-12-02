@@ -32,7 +32,7 @@ export function WycenaWorkspace({ data }: { data: Awaited<ReturnType<typeof fetc
   const [assemblyMin, setAssemblyMin] = useState<number>(Number(data.quote?.karta?.assemblyMin ?? 0))
   const [toolsPerPcPln, setToolsPerPcPln] = useState<number>(Number(data.quote?.karta?.toolsPerPcPln ?? 1.5))
   const [otherPerBatchPln, setOtherPerBatchPln] = useState<number>(Number(data.quote?.karta?.otherPerBatchPln ?? 0))
-  const [convention, setConvention] = useState<PricingConvention>(data.quote?.convention)
+  const [convention, setConvention] = useState<PricingConvention | null>(data.quote?.convention ?? null)
   const [selectedQty, setSelectedQty] = useState<number>(data.quote?.selectedQty ?? 10)
   const [leadDays, setLeadDays] = useState<number>(data.quote?.leadDays ?? data.rccpLeadDays)
   const [warrantyTerms, setWarrantyTerms] = useState<string>(data.quote?.warrantyTerms || '12 mies.')
@@ -105,7 +105,7 @@ export function WycenaWorkspace({ data }: { data: Awaited<ReturnType<typeof fetc
   ])
 
   async function handlePersist(nextStatus?: string) {
-    if (!data.quote || !data.part) return
+    if (!data.quote || !data.part || !convention) return
     await saveQuoteState({
       data: {
         quoteId: data.quote.id,
@@ -191,7 +191,16 @@ export function WycenaWorkspace({ data }: { data: Awaited<ReturnType<typeof fetc
         }}
       />
 
-      {part && data.quote && (
+      {data.notFound && (
+        <div className="ui-panel flex flex-wrap items-center gap-3 border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200">
+          <span className="font-semibold">Nie znaleziono oferty {data.requestedId}.</span>
+          <span className="text-amber-700/90 dark:text-amber-200/80">
+            Wybierz ofertę z listy powyżej albo wgraj dokumentację, aby utworzyć nową.
+          </span>
+        </div>
+      )}
+
+      {part && data.quote && convention && (
         <>
           <DrawingSpecPanel
             part={part}

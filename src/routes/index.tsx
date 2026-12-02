@@ -104,7 +104,7 @@ function PulpitPage() {
                     <Link
                       to="/wycena/$id"
                       params={{ id: q.id }}
-                      className="ui-btn ui-btn-tonal h-8 px-3.5 text-xs font-semibold"
+                      className="ui-btn ui-btn-tonal px-3.5 text-xs font-semibold"
                     >
                       Otwórz
                     </Link>
@@ -133,7 +133,7 @@ function PulpitPage() {
                     </div>
                     <p className="mt-1 text-sm font-medium text-foreground">{inq.subject}</p>
                   </div>
-                  <Link to="/zapytania" className="ui-btn ui-btn-secondary h-8 px-3.5 text-xs">
+                  <Link to="/zapytania" className="ui-btn ui-btn-secondary px-3.5 text-xs">
                     Otwórz
                   </Link>
                 </div>
@@ -146,7 +146,7 @@ function PulpitPage() {
           <section className="ui-panel overflow-hidden">
             <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
               <h2 className="text-[15px] font-semibold text-foreground">Alerty</h2>
-              <Link to="/planowanie" className="text-sm font-medium text-primary hover:underline">
+              <Link to="/planowanie" search={{ rule: 'EDD' }} className="text-sm font-medium text-primary hover:underline">
                 Plan
               </Link>
             </div>

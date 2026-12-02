@@ -115,9 +115,9 @@ sequenceDiagram
 
 | What | Link / File | Purpose |
 | :--- | :--- | :--- |
-| **Live Client Demo** | `https://cnc-automation-engine.mire-sort.workers.dev` | Open this on your client call (clean UI, `PL` & `EN`). |
-| **Claim Link (60 min)** | `https://dash.cloudflare.com/claim-preview?claimToken=rHCoLqcj-NMcDjyj_tW0WHq0HxuctwK2AfTD1S5ML-c` | Click once while logged into Cloudflare to move the live app + database into your own Cloudflare account. |
-| **GitHub Repo** | `https://github.com/michrozi/cnc-flow` | Your full private source code. |
+| **Live Client Demo** | `https://cnc-flow-ars-v2.mire-sort.workers.dev` | Open this on your client call (ARS Polska v2 — Polish UI). |
+| **Production (untouched)** | `https://cnc-flow-v2.mire-sort.workers.dev` | Only updated by `npm run deploy:prod`. |
+| **GitHub Repo** | `https://github.com/michrozi/cnc-flow-v2` | Your full private source code. |
 
 ### Run or deploy from your own computer anytime:
 ```bash
