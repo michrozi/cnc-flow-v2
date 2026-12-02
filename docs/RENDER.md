@@ -10,7 +10,31 @@ service on Render. `render.yaml` is a **Blueprint**: Render reads it from the re
 | Prepared in the repo | ✅ `render.yaml`, `extractor/Dockerfile`, `/health`, `$PORT`, request limits, optional shared secret, `EXTRACTOR_URL` in `wrangler.jsonc` |
 | Triggered from here | ❌ Creating the service needs your Render account — this sandbox has no `RENDER_API_KEY` and no Render CLI |
 
-## Deploy (2 minutes, dashboard)
+## Automation without sharing the key
+
+The Render API keys are **account-wide** (no per-service scopes): whoever holds one can read every
+env var in your workspace, redeploy, or delete services. So do not paste it into chat, issues, CI logs
+or commits. Two safe paths:
+
+**A. Dashboard (3 clicks, no secret shared)** — see section A below.
+
+**B. Script on your own machine** — the key never leaves your shell:
+
+```bash
+export RENDER_API_KEY=rnd_xxx      # Account Settings → API Keys
+npm run render:create              # creates/reuses the service, sets EXTRACTOR_TOKEN, triggers a deploy
+npm run render:verify              # no secrets: health + 401 checks
+```
+
+`scripts/render-create.sh` prints the `EXTRACTOR_TOKEN` it generated — paste it into
+`npx wrangler secret put EXTRACTOR_TOKEN` (and `--env production`) and keep it out of git.
+It is idempotent (reuses a service with the same name) and falls back to the legacy `env` field if the
+API rejects `runtime`.
+
+If a key is ever exposed (chat, screenshot, commit), revoke it immediately in
+Account Settings → API Keys and create a new one.
+
+## A. Deploy from the dashboard (2 minutes)
 
 1. Render dashboard → **New → Blueprint** → pick `michrozi/cnc-flow-v2` → branch **`feat/ars-rebuild`** → **Apply**.
    Render creates `ars-polska-extractor` from `render.yaml` (Docker, Frankfurt, free, health check `/health`).

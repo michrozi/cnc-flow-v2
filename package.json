@@ -14,6 +14,8 @@
     "test:planner": "esbuild scripts/test_planner.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/test_planner.mjs --log-level=error && node node_modules/.cache/test_planner.mjs",
     "test": "npm run test:pricing && npm run test:planner",
     "verify": "npm run build && npm run typecheck && npm run test",
+    "render:create": "bash scripts/render-create.sh",
+    "render:verify": "bash scripts/render-verify.sh",
     "preview": "npm run build && vite preview",
     "deploy": "npm run build && wrangler deploy",
     "deploy:prod": "npm run build && wrangler deploy --env production",
