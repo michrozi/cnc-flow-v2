@@ -41,7 +41,8 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "//": "Shared with the production Worker so the demo shows real seeded data. For a fully isolated demo, create cnc-flow-ars-v2-d1 and change this name (see docs/DEPLOY.md).",
+      // Shared with the production Worker so the demo shows real seeded data.
+      // For a fully isolated demo, create cnc-flow-ars-v2-d1 and change this name (see docs/DEPLOY.md).
       "database_name": "cnc-flow-v2-d1",
       "migrations_dir": "migrations"
     }

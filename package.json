@@ -20,7 +20,10 @@
     "deploy": "npm run build && wrangler deploy",
     "deploy:prod": "npm run build && wrangler deploy --env production",
     "deploy:proxy": "wrangler deploy --config cloudnc-proxy/wrangler.jsonc",
-    "cf-typegen": "wrangler types"
+    "cf-typegen": "wrangler types",
+    "demo": "bash scripts/demo.sh",
+    "demo:public": "bash scripts/demo-public.sh",
+    "demo:extractor": "bash scripts/demo-extractor.sh"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.1.18",
